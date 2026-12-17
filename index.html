@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>대리점 방문 · 동선 관리</title>
+<!-- 카카오 JavaScript SDK — '카카오' 버튼이 카카오맵이 아니라 카카오내비 앱(com.locnall.KimGiSa)을 직접 실행하게 한다.
+     아래 JavaScript 키는 웹에 공개되는 클라이언트 키이며, 카카오 디벨로퍼스 앱 '대리점 내비'(ID 1698738)의 JavaScript SDK 도메인에
+     https://apsmart0753-hub.github.io 가 등록돼 있다. -->
+<script src="https://t1.kakaocdn.net/kakao_js_sdk/2.8.5/kakao.min.js" integrity="sha384-v6JKY3z4FUkWq21oZDHZe74YvuPk/WUrVLrDHTBojHXClOSa3iXy7sCXPY1jkFbj" crossorigin="anonymous"></script>
+<script>
+  /* SDK가 실제로 로드된 경우에만 초기화한다. 실패해도 기존 지도·검색 링크는 그대로 동작한다. */
+  try { if (window.Kakao && !window.Kakao.isInitialized()) window.Kakao.init('84c5717f638096113d1ed1d35bed8335'); } catch (e) {}
+</script>
 <style>
   :root{
     --paper:#e9edf2;
@@ -956,14 +964,57 @@
     }
     return {href: r.web || '', attr: ' data-scheme="' + esc(r.scheme || '') + '"'};
   }
-  function navAnchor(cls, label, r){
+  /* ---- 카카오내비 앱 직접 실행 (Kakao JS SDK · Kakao.Navi.start) ----
+     카카오맵 웹/앱이 아니라 카카오내비 앱(com.locnall.KimGiSa)을 바로 띄우고 길 안내를 시작한다.
+     Kakao.Navi.start는 모바일에서만 동작하므로, 폰이 아니거나 SDK가 없으면 기존 지도 링크로 폴백한다.
+     경유지는 SDK 한도가 3곳이라 그보다 많으면 앞 3곳만 넘기고 화면에 알린다. */
+  const KNAVI_MAX_VIA = 3;
+  function isMobileDevice(){
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+  }
+  function kakaoNaviReady(){
+    return typeof Kakao !== 'undefined' && !!Kakao && !!Kakao.Navi && typeof Kakao.Navi.start === 'function';
+  }
+  /* 목적지(+출발지·경유지)를 링크의 data-kn 값으로 — 좌표가 없으면 만들지 않는다(주소 검색 폴백 유지) */
+  function knSpec(pt){
+    if (!pt || !pt.lat || !pt.lon) return null;
+    const s = {n: pt.name || '목적지', y: Number(pt.lat), x: Number(pt.lon)};
+    if (pt.from && pt.from.lat && pt.from.lon){ s.sy = Number(pt.from.lat); s.sx = Number(pt.from.lon); }
+    const v = (pt.vias || []).filter(q => q && q.lat && q.lon);
+    if (v.length) s.v = v.map(q => ({n: q.name || '경유지', y: Number(q.lat), x: Number(q.lon)}));
+    return s;
+  }
+  function knAttr(pt){
+    const s = knSpec(pt);
+    return s ? ' data-kn="' + esc(encodeURIComponent(JSON.stringify(s))) + '"' : '';
+  }
+  function knPoint(a){
+    try { return JSON.parse(decodeURIComponent(a.getAttribute('data-kn') || '')); } catch (e) { return null; }
+  }
+  /* data-kn → Kakao.Navi.start 옵션 (좌표계 wgs84, 경유지 최대 3곳) */
+  function knOptions(s){
+    if (!s || !s.x || !s.y) return null;
+    const o = {name: s.n || '목적지', x: Number(s.x), y: Number(s.y), coordType: 'wgs84'};
+    if (s.sx && s.sy){ o.sX = Number(s.sx); o.sY = Number(s.sy); }
+    const v = Array.isArray(s.v) ? s.v : [];
+    if (v.length) o.viaPoints = v.slice(0, KNAVI_MAX_VIA).map(q => ({name: q.n || '경유지', x: Number(q.x), y: Number(q.y)}));
+    return o;
+  }
+  /* 동선(출발지 → 경유지들 → 도착지)을 카카오내비용 지점으로 */
+  function knChainPt(pts){
+    if (!pts || pts.length < 2) return null;
+    const from = pts[0], to = pts[pts.length - 1];
+    if (!from.lat || !from.lon || !to.lat || !to.lon) return null;
+    return {name: to.name, lat: to.lat, lon: to.lon, from: from, vias: pts.slice(1, -1)};
+  }
+  function navAnchor(cls, label, r, pt){
     if (!r) return '';
     const h = navHrefAttr(r);
-    return '<a class="act ' + cls + '" href="' + esc(h.href) + '"' + h.attr + '>' + label + '</a>';
+    return '<a class="act ' + cls + '" href="' + esc(h.href) + '"' + h.attr + (cls === 'k' ? knAttr(pt) : '') + '>' + label + '</a>';
   }
   /* 카카오·네이버·내비 이동 버튼 (라벨은 카카오 / 네이버 / 내비) */
   function navHTML(kr, nr, gp){
-    return navAnchor('k', '카카오', kr) + navAnchor('n', '네이버', nr) + navGeoAnchor(gp);
+    return navAnchor('k', '카카오', kr, gp) + navAnchor('n', '네이버', nr) + navGeoAnchor(gp);
   }
   /* 앱 스킴 실행 → 700ms 안에 페이지를 떠나지 않으면 HTTPS 폴백 (iOS·PC 전용) */
   let _schemeBusy = false;
@@ -990,6 +1041,20 @@
     }
   }
   document.addEventListener('click', e => {
+    /* 카카오 버튼 + 폰 + SDK 준비됨 → 카카오내비 앱으로 길 안내 시작 (아니면 아래 기존 링크 동작으로 폴백) */
+    const kn = e.target && e.target.closest ? e.target.closest('a[data-kn]') : null;
+    if (kn && isMobileDevice() && kakaoNaviReady()){
+      const s = knPoint(kn), opt = knOptions(s);
+      if (opt){
+        try {
+          Kakao.Navi.start(opt);
+          e.preventDefault();
+          const extra = (s.v || []).length - KNAVI_MAX_VIA;
+          if (extra > 0) toast('경유지 ' + s.v.length + '곳 중 앞 ' + KNAVI_MAX_VIA + '곳만 카카오내비로 넘겼습니다. 나머지는 카카오맵 동선에서 확인하세요.', 3600);
+          return;
+        } catch (err) { /* 실행 실패 시 아래 폴백(지도 링크)으로 진행 */ }
+      }
+    }
     const a = e.target && e.target.closest ? e.target.closest('a[data-scheme],a[data-intent]') : null;
     if (!a) return;
     /* Android intent:// 는 S.browser_fallback_url이 폴백을 맡으므로 타이머 없이 바로 넘긴다. */
@@ -2714,7 +2779,7 @@
       + '<table class="tbl">' + rows.map(r => '<tr><th>' + r[0] + '</th><td>' + r[1] + '</td></tr>').join('') + '</table>'
       + '<div class="sheet-acts">'
       +   (d.phone ? '<a class="act phone" href="tel:' + esc(digits(d.phone)) + '">전화 걸기</a>' : '')
-      +   navAnchor('k', '카카오', kakaoRouteFor(d))
+      +   navAnchor('k', '카카오', kakaoRouteFor(d), d)
       +   navAnchor('n', '네이버', naverRouteFor(d))
       +   navGeoAnchor(d)
       + '</div>'
@@ -2952,7 +3017,7 @@
       +         '</span></div>'
       +       '<div class="ad">' + esc(to.addr || '주소 미확인') + (to.phone ? ' · <span class="mono">' + esc(to.phone) + '</span>' : '') + '</div>'
       +       issLine(to)
-      +       '<div class="acts">' + navAnchor('k', '카카오', l.k) + navAnchor('n', '네이버', l.n) + navGeoAnchor(to)
+      +       '<div class="acts">' + navAnchor('k', '카카오', l.k, {name: to.name, lat: to.lat, lon: to.lon, from: (from.lat && from.lon && from.exact ? from : null)}) + navAnchor('n', '네이버', l.n) + navGeoAnchor(to)
       +         '<a class="act open-detail" href="#" data-open="' + esc(to.id) + '" style="margin-left:auto">상세</a></div>'
       +     '</div>'
       +   '</div>'
@@ -2979,7 +3044,7 @@
       const fn = full && full.n ? navHrefAttr(full.n) : null;
       bar.innerHTML = ''
         + '<button type="button" class="act" id="btnOpt">최적 순서로 정렬</button>'
-        + (fk ? '<a class="act k" id="btnFullK" href="' + esc(fk.href) + '"' + fk.attr + '>전체 카카오</a>' : '')
+        + (fk ? '<a class="act k" id="btnFullK" href="' + esc(fk.href) + '"' + fk.attr + knAttr(knChainPt(full.pts)) + '>전체 카카오</a>' : '')
         + (fn ? '<a class="act n" id="btnFullN" href="' + esc(fn.href) + '"' + fn.attr + '>전체 네이버</a>' : '')
         + '<button type="button" class="act" id="btnClear">비우기</button>';
       bar.style.display = 'flex';
@@ -3047,7 +3112,8 @@
     const pts = [{name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1}]
       .concat(stops.map(d => ({name:d.name, lat:d.lat, lon:d.lon, exact: d.exact ? 1 : 0})))
       .concat([{name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1}]);
-    /* 앱 스킴은 경유지 최대 5곳까지 (출발 본사 + 경유지 + 도착 고덕자이) */
+    /* 카카오맵 앱 스킴은 경유지 최대 5곳까지 (출발 본사 + 경유지 + 도착 고덕자이).
+       카카오내비(Kakao.Navi.start)는 경유지 3곳까지라 knChainPt에서 앞 3곳만 넘긴다. */
     const within = stops.length <= 5;
     const k = within ? kakaoRouteChain(pts) : null;
     let n = within ? naverRouteChain(pts) : null;
@@ -3058,7 +3124,7 @@
         + '&ename=' + enc(last.name || '도착지') + '&ex=' + last.lon + '&ey=' + last.lat
         + '&pathType=0&showMap=true'};
     }
-    return {k: k, n: n};
+    return {k: k, n: n, pts: pts};
   }
 
   async function loadPreset(i){
@@ -3091,7 +3157,7 @@
         + '<p class="addr">' + esc(b.addr) + '</p>'
         + (b.phone ? '<p class="addr"><a class="tel" href="tel:' + esc(digits(b.phone)) + '">' + esc(b.phone) + '</a></p>' : '')
         + '<div class="acts">'
-        +   navAnchor('k', '카카오', kakaoRouteFor(p))
+        +   navAnchor('k', '카카오', kakaoRouteFor(p), p)
         +   navAnchor('n', '네이버', naverRouteFor(p))
         +   navGeoAnchor(p)
         +   '<button type="button" class="act" data-branch-jump="' + esc(b.name) + '" style="margin-left:auto">대리점 보기</button>'
@@ -3108,7 +3174,7 @@
           + '<p class="addr">' + esc(b.addr) + '</p>'
           + (b.phone ? '<p class="addr"><a class="tel" href="tel:' + esc(digits(b.phone)) + '">' + esc(b.phone) + '</a></p>' : '')
           + '<div class="acts">'
-          +   navAnchor('k', '카카오', kakaoRouteFor(p))
+          +   navAnchor('k', '카카오', kakaoRouteFor(p), p)
           +   navAnchor('n', '네이버', naverRouteFor(p))
           +   navGeoAnchor(p)
           + '</div></div>';
