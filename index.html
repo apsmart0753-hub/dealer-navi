@@ -2788,7 +2788,7 @@
       + '<div class="sec-title">방문 코멘트</div>'
       + '<div class="composer">'
       +   '<textarea id="cText" placeholder="방문 내용을 적어 두세요. 말로 남기려면 아래 ‘🎙 말로 코멘트 입력’을 누르고 말씀하세요."></textarea>'
-      +   '<div id="cVoiceState" class="voice-state" hidden><span class="dot"></span><span>듣고 있어요... 말을 마치면 자동으로 글자가 되고, 끝내려면 ‘■ 중지’를 누르세요.</span></div>'
+      +   '<div id="cVoiceState" class="voice-state" hidden><span class="dot"></span><span>듣고 있어요... 한 문장을 말하면 자동으로 글자가 되고 멈춥니다. 더 말하려면 버튼을 한 번 더 누르세요.</span></div>'
       +   '<div class="row">'
       +     '<button type="button" class="act micbtn" id="cMic" aria-label="말로 코멘트 입력" aria-pressed="false">🎙 말로 코멘트 입력</button>'
       +     '<button type="button" class="act save" id="cSave">코멘트 저장</button>'
@@ -2820,7 +2820,12 @@
     }).join('');
   }
 
-  /* ---------------- 방문코멘트 음성→텍스트 (SpeechRecognition) ---------------- */
+  /* ---------------- 방문코멘트 음성→텍스트 (SpeechRecognition) --------------
+     Android 크롬은 continuous:true + onend 자동 재시작을 함께 쓰면 같은 발화를 여러 번
+     isFinal로 돌려주어 문장이 반복 입력되는 버그가 있다.
+     → 한 번 누르면 한 문장만 듣고(continuous:false, 재시작 없음) 확정되는 즉시 스스로 멈춘다.
+       더 말하려면 버튼을 한 번 더 누르면 기존 글 뒤에 한 줄 띄워 이어 붙는다.
+  -------------------------------------------------------------------------- */
   let cmtVoice = null;
   const CMT_UNSUPPORTED = '이 브라우저에서는 음성 인식을 쓸 수 없습니다. 크롬(Android)이나 삼성 인터넷으로 열거나, 키보드의 마이크 버튼으로 입력해 주세요.';
 
@@ -2833,25 +2838,40 @@
     }
     if (st) st.hidden = !on;
   }
-  function cmtVoiceSaid(s){
-    return (s.final + (s.interim ? ' ' + s.interim : '')).replace(/\s+/g, ' ').trim();
+  function cmtVoiceLine(s){
+    return String((s.committed && s.finalText) || s.interim || '').replace(/\s+/g, ' ').trim();
+  }
+  function cmtVoiceValue(s, said){
+    const line = String(said || '').replace(/\s+/g, ' ').trim();
+    return s.base + (line ? (s.base ? '\n' : '') + line : '');
   }
   function cmtVoicePaint(){
     const ta = $('#cText');
     if (!ta || !cmtVoice) return;
-    const said = cmtVoiceSaid(cmtVoice);
-    ta.value = cmtVoice.base + (said ? (cmtVoice.base ? '\n' : '') + said : '');
+    ta.value = cmtVoiceValue(cmtVoice, cmtVoiceLine(cmtVoice));
   }
-  function cmtVoiceStop(silent){
-    const s = cmtVoice;
-    cmtVoice = null;
-    if (!s) return;
-    s.want = false;
-    try { s.rec.stop(); } catch (e) {}
-    const said = cmtVoiceSaid(s);
+  /* 확정은 세션당 단 한 번. 이미 확정한 문장이 또 들어오면(기기별 중복 final) 버린다. */
+  function cmtVoiceCommit(s, text){
+    if (s.committed) return false;
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!t) return false;
+    if (t === s.lastFinal) return false;
+    s.committed = true;
+    s.lastFinal = t;
+    s.finalText = t;
+    s.interim = '';
+    return true;
+  }
+  function cmtVoiceFinish(s, silent){
+    if (!s || s.finished) return;
+    s.finished = true;
+    /* final 없이 끝났으면 그때까지 보이던 문장을 살린다 */
+    if (!s.committed) cmtVoiceCommit(s, s.interim);
+    const said = cmtVoiceLine(s);
+    if (cmtVoice === s) cmtVoice = null;
     const ta = $('#cText');
     if (ta){
-      ta.value = s.base + (said ? (s.base ? '\n' : '') + said : '');
+      ta.value = cmtVoiceValue(s, said);
       if (said && !silent){
         ta.focus();
         try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {}
@@ -2861,6 +2881,13 @@
     if (silent) return;
     if (said) toast('말한 내용을 코멘트에 넣었습니다. 확인하고 ‘코멘트 저장’을 눌러 주세요.', 2800);
     else if (!s.errored) toast('음성이 인식되지 않았습니다. 다시 눌러 말씀해 주세요.', 2400);
+  }
+  function cmtVoiceStop(silent){
+    const s = cmtVoice;
+    if (!s) return;
+    /* 먼저 글자로 확정하고 인식기를 닫아, onend 뒤에 들어오는 중복 결과를 막는다 */
+    cmtVoiceFinish(s, silent);
+    try { s.rec.stop(); } catch (e) {}
   }
   function cmtVoiceToggle(){
     if (cmtVoice) cmtVoiceStop(false);
@@ -2879,32 +2906,52 @@
       try { prev.rec.abort(); } catch (e) {}
       voiceEnd(prev);
     }
+    if (cmtVoice) cmtVoiceStop(true);   /* 이전 세션이 남아 있으면 먼저 확정 */
     let rec;
     try { rec = new SR(); }
     catch (e){ toast(CMT_UNSUPPORTED, 3800); return; }
-    const s = { rec: rec, base: String(ta.value || '').replace(/\s+$/, ''), final: '', interim: '', want: true, errored: false, restarts: 0 };
+    const s = {
+      rec: rec,
+      base: String(ta.value || '').replace(/\s+$/, ''),   /* 기존 글자 뒤에 한 줄 띄워 이어 붙인다 */
+      finalText: '', interim: '', lastFinal: '',
+      committed: false, finished: false, errored: false
+    };
     cmtVoice = s;
     rec.lang = 'ko-KR';
+    rec.continuous = false;         /* 한 문장만 듣는다: 같은 발화 반복 확정 방지 */
     rec.interimResults = true;      /* 말하는 동안 실시간 미리보기 */
-    rec.continuous = true;          /* 여러 문장을 이어서 말해도 계속 듣는다 */
     rec.maxAlternatives = 1;
     cmtVoiceUi(true);
     rec.onresult = function(e){
-      if (cmtVoice !== s) return;
-      let fin = '', inter = '';
-      for (let i = e.resultIndex || 0; i < e.results.length; i++){
+      if (cmtVoice !== s || s.finished) return;
+      /* 여러 resultIndex로 같은 발화가 와도 마지막 final 하나만 후보로 쓴다 */
+      let finalText = '', inter = '';
+      for (let i = 0; i < e.results.length; i++){
         const r = e.results[i];
-        const t = (r && r[0] && r[0].transcript) || '';
-        if (r && r.isFinal) fin += t; else inter += t;
+        if (!r) continue;
+        const t = (r[0] && r[0].transcript) || '';
+        if (r.isFinal){ finalText = t; inter = ''; }
+        else if (!finalText) inter += t;
       }
-      if (fin) s.final = (s.final + ' ' + fin).replace(/\s+/g, ' ').trim();
+      if (finalText && cmtVoiceCommit(s, finalText)){
+        cmtVoicePaint();
+        /* 확정된 순간 인식기를 닫아 더 이상 중복 이벤트가 들어오지 않게 한다 */
+        try { rec.stop(); } catch (err) {}
+        return;
+      }
+      if (finalText) return;             /* 이미 확정했거나 직전 확정과 같은 문장 → 무시 */
       s.interim = inter.replace(/\s+/g, ' ').trim();
       cmtVoicePaint();
     };
     rec.onerror = function(e){
       if (cmtVoice !== s) return;
       const code = (e && e.error) || '';
-      if (code === 'no-speech' || code === 'aborted') return;  /* 잠깐 멈춘 것뿐이면 계속 */
+      if (code === 'aborted') return;
+      if (code === 'no-speech'){
+        s.errored = true;
+        toast('음성이 들리지 않았습니다. 다시 눌러 말씀해 주세요.', 2400);
+        return;
+      }
       s.errored = true;
       if (code === 'not-allowed' || code === 'service-not-allowed')
         toast('마이크 권한이 거부되었습니다. 주소창의 자물쇠·사이트 설정에서 마이크를 허용한 뒤 다시 눌러 주세요.', 4200);
@@ -2916,18 +2963,14 @@
         toast('음성 인식에 실패했습니다. (' + code + ') 다시 시도해 주세요.', 3200);
     };
     rec.onend = function(){
-      if (cmtVoice !== s) return;
-      /* 조용해져서 인식기가 스스로 멈추면 다시 켜서 계속 듣는다 */
-      if (s.want && !s.errored && s.restarts < 40){
-        s.restarts += 1;
-        try { rec.start(); return; } catch (e) {}
-      }
-      cmtVoiceStop(false);
+      if (cmtVoice !== s || s.finished) return;
+      /* 자동 재시작 없음: 한 문장 듣고 그대로 끝낸다 */
+      cmtVoiceFinish(s, false);
     };
     try { rec.start(); }
     catch (e){
       s.errored = true;
-      cmtVoiceStop(false);
+      cmtVoiceFinish(s, false);
       toast('음성 인식을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.', 3000);
     }
   }
