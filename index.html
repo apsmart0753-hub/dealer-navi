@@ -1,0 +1,2762 @@
+<!DOCTYPE html>
+<html lang="ko" data-wide>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>대리점 방문 · 동선 관리</title>
+<style>
+  :root{
+    --paper:#e9edf2;
+    --card:#fffdf8;
+    --card-2:#f4f6f9;
+    --ink:#0f2233;
+    --ink-2:#33495d;
+    --muted:#6a7f93;
+    --line:#d9e0e8;
+    --line-soft:#eceff4;
+    --navy:#12314e;
+    --navy-2:#1b4468;
+    --navy-ink:#eaf1f8;
+    --amber:#eb9c05;
+    --amber-soft:#fdf1d6;
+    --stamp:#bb2b2b;
+    --stamp-soft:#fdecec;
+    --kakao:#fee500;
+    --kakao-ink:#231f20;
+    --naver:#03c75a;
+    --done:#0e7a4f;
+    --done-line:#b6ddca;
+    --done-soft:#e8f6ef;
+    --tab:#fffffff2;
+    --shadow:0 1px 0 rgba(15,34,51,.04), 0 8px 24px -14px rgba(15,34,51,.35);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --paper:#0b1015;
+      --card:#141c24;
+      --card-2:#1b242e;
+      --ink:#e7eef5;
+      --ink-2:#b3c2d0;
+      --muted:#8b9caa;
+      --line:#25313d;
+      --line-soft:#1c252e;
+      --navy:#0a1927;
+      --navy-2:#0f2b43;
+      --navy-ink:#dbe8f4;
+      --amber:#ffb020;
+      --amber-soft:#3a2a09;
+      --stamp:#ff7a7a;
+      --stamp-soft:#3a1717;
+      --done:#4ade9d;
+      --done-line:#235c43;
+      --done-soft:#12291f;
+      --tab:#0b1015f2;
+      --shadow:0 1px 0 rgba(0,0,0,.4), 0 10px 26px -16px #000;
+    }
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none !important}
+  html,body{margin:0}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:"Pretendard",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+    line-height:1.45;
+    font-size:15px;
+    letter-spacing:-.01em;
+    overflow-x:hidden;
+  }
+  .mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;letter-spacing:0}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 14px calc(84px + env(safe-area-inset-bottom))}
+
+  /* ---------- masthead ---------- */
+  .mast{
+    background:var(--navy);
+    color:var(--navy-ink);
+    margin:0 -14px 14px;
+    padding:18px 18px 16px;
+    position:relative;
+    overflow:hidden;
+  }
+  .mast::after{
+    content:"";position:absolute;left:0;right:0;bottom:0;height:5px;
+    background:repeating-linear-gradient(90deg,var(--amber) 0 18px,transparent 18px 30px);
+  }
+  .mast-kicker{
+    display:flex;align-items:center;gap:8px;
+    font-family:"JetBrains Mono",monospace;font-size:10.5px;letter-spacing:.14em;
+    text-transform:uppercase;color:#9fb8ce;
+  }
+  .mast-kicker b{color:var(--amber);font-weight:700}
+  .mast h1{
+    margin:6px 0 10px;
+    font-family:"Do Hyeon","Pretendard",sans-serif;
+    font-weight:400;font-size:27px;letter-spacing:-.01em;line-height:1.15;
+  }
+  .mast-meta{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+  .stat{
+    display:inline-flex;align-items:baseline;gap:5px;
+    background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.13);
+    border-radius:7px;padding:3px 8px;font-size:11.5px;color:#c6d8e8;
+  }
+  .stat b{font-family:"JetBrains Mono",monospace;font-size:13px;color:#fff;font-weight:700}
+  .stat.hot b{color:var(--amber)}
+  .mast-date{margin-left:auto;font-family:"JetBrains Mono",monospace;font-size:12px;color:#9fb8ce}
+
+  /* ---------- 본사 방문 현황 ---------- */
+  .hqprog{
+    margin:0 0 12px;background:var(--card);border:1px solid var(--line);
+    border-radius:12px;padding:10px 13px 11px;box-shadow:var(--shadow);
+  }
+  .hqprog-l{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+  .hqprog-t{font-size:11px;font-weight:800;color:var(--muted);letter-spacing:.03em}
+  .hqprog-n{font-family:"JetBrains Mono",monospace;font-size:15px;color:var(--ink);font-weight:700}
+  .hqprog-n i{font-style:normal;font-size:11.5px;color:var(--muted);font-weight:600}
+  .hqprog-cycle{margin-left:auto;font-size:11px;font-weight:700;color:var(--navy-2);background:var(--amber-soft);border-radius:6px;padding:1px 8px}
+  @media (prefers-color-scheme: dark){ .hqprog-cycle{color:var(--amber)} }
+  .hqprog-track{height:7px;border-radius:99px;background:var(--line-soft);overflow:hidden;margin-top:8px}
+  .hqprog-track i{display:block;height:100%;width:0;border-radius:99px;
+    background:linear-gradient(90deg,var(--navy-2),var(--amber));transition:width .35s}
+  .hqprog.done .hqprog-n{color:var(--done)}
+
+  /* ---------- AI 요청사항 ---------- */
+  .aibox{
+    background:var(--card);border:1px solid var(--line);border-radius:12px;
+    padding:8px 9px 7px;box-shadow:var(--shadow);
+  }
+  .aibar{display:flex;align-items:center;gap:7px}
+  .ai-tag{
+    flex:0 0 auto;font-family:"JetBrains Mono",monospace;font-size:10px;font-weight:800;
+    letter-spacing:.05em;color:#221a04;background:var(--amber);border-radius:6px;padding:3px 6px;
+  }
+  .aibar input{
+    flex:1;min-width:0;border:0;background:transparent;color:var(--ink);
+    font:inherit;font-size:13.5px;padding:9px 0;outline:none;
+  }
+  .aibar input::placeholder{color:var(--muted);font-size:12.5px}
+  .aibar button{
+    flex:0 0 auto;border:0;background:var(--navy);color:#fff;border-radius:8px;
+    padding:9px 13px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;
+  }
+  .aibar button:disabled{opacity:.55}
+  @media (prefers-color-scheme: dark){ .aibar button{background:var(--amber);color:#221a04} }
+  .aifoot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+  .ainote{font-size:10.5px;color:var(--muted);line-height:1.4}
+  .ai-prompt{flex:0 0 auto;font-size:11px;font-weight:700;color:var(--navy-2);text-decoration:none;
+    border-bottom:1px dotted var(--line);white-space:nowrap}
+  @media (prefers-color-scheme: dark){ .ai-prompt{color:#7db6e8} }
+
+  .aiout{
+    margin:0 0 11px;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;box-shadow:var(--shadow);overflow:hidden;
+  }
+  .aiout-hd{padding:11px 13px 8px;background:var(--card-2);border-bottom:1px solid var(--line-soft)}
+  .aiout-hd .t{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px}
+  .aiout-hd .t b{font-family:"Do Hyeon",sans-serif;font-weight:400;font-size:16px;color:var(--ink)}
+  .aiout-hd .t .cnt{font-family:"JetBrains Mono",monospace;font-weight:700;font-size:13px;color:var(--navy-2)}
+  @media (prefers-color-scheme: dark){ .aiout-hd .t .cnt{color:var(--amber)} }
+  .aiout-hd .cond{margin:4px 0 0;font-size:11px;color:var(--muted);line-height:1.45}
+  .aiout-hd .x{
+    margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--muted);
+    border-radius:7px;padding:3px 8px;font:inherit;font-size:10.5px;font-weight:700;cursor:pointer;
+    white-space:nowrap;
+  }
+  .aiout-hd .x:active{transform:scale(.96)}
+  .aiout-path{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:5px 0 0;font-size:11px;color:var(--ink-2)}
+  .aiout-path .ar{color:var(--muted)}
+  .aistops{list-style:none;margin:0;padding:5px 13px 2px}
+  .aistop{display:grid;grid-template-columns:24px minmax(0,1fr);gap:8px;padding:9px 0;border-bottom:1px dashed var(--line)}
+  .aistop:last-child{border-bottom:0}
+  .aistop .no{
+    width:22px;height:22px;border-radius:50%;background:var(--navy);color:#fff;
+    font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:700;display:grid;place-items:center;margin-top:1px;
+  }
+  .aistop .top{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+  .aistop .top b{font-size:14.5px;font-weight:800;letter-spacing:-.01em}
+  .aistop .ad{font-size:11.5px;color:var(--muted);margin-top:2px;word-break:keep-all;overflow-wrap:anywhere}
+  .aistop .nums{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:5px;font-size:11.5px;color:var(--ink-2)}
+  .aistop .nums b{font-family:"JetBrains Mono",monospace;font-size:12px;color:var(--ink)}
+  .aistop .nums .leg{color:var(--muted)}
+  .aistop .links{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+  .aistop .links .act{padding:5px 8px;font-size:11px}
+  .aiout-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 13px 12px;border-top:1px solid var(--line-soft)}
+  .aiout-acts .apply{
+    flex:1;min-width:150px;border:0;background:var(--amber);color:#221a04;
+    border-radius:10px;padding:11px 12px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;
+  }
+  .aiout-acts .apply:active{transform:scale(.98)}
+  .aiout .empty-msg{padding:16px 14px;font-size:12.5px;color:var(--muted)}
+  .aiout .ai-return{padding:0 13px 11px;font-size:11px;color:var(--muted)}
+  .aiout .ai-return b{font-family:"JetBrains Mono",monospace;font-weight:700;color:var(--ink-2)}
+
+  /* ---------- search + chips ---------- */
+  .toolbar{display:grid;gap:9px;margin-bottom:11px}
+  .searchbar{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 10px;box-shadow:var(--shadow)}
+  .searchbar svg{flex:0 0 auto;color:var(--muted)}
+  .searchbar input{
+    flex:1;min-width:0;border:0;background:transparent;color:var(--ink);
+    font:inherit;font-size:14.5px;padding:12px 0;outline:none;
+  }
+  .searchbar input::placeholder{color:var(--muted)}
+  .searchbar button{
+    border:0;background:var(--card-2);color:var(--muted);border-radius:8px;
+    width:26px;height:26px;font-size:15px;line-height:1;cursor:pointer;display:none;
+  }
+  .searchbar.has-q button{display:block}
+
+  .chips{
+    display:flex;gap:6px;overflow-x:auto;padding:1px 0 3px;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch;
+  }
+  .chips::-webkit-scrollbar{display:none}
+  .chip{
+    flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink-2);
+    border-radius:999px;padding:6px 11px;font-size:12.5px;font-weight:600;cursor:pointer;
+    white-space:nowrap;
+  }
+  .chip .n{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--muted);margin-left:4px}
+  .chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+  .chip.on .n{color:#a9c4da}
+  .chip.day{border-style:dashed}
+  .chip.day.on{background:var(--amber);border-color:var(--amber);color:#221a04}
+
+  .listmeta{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 2px 8px}
+  .listmeta .res{font-size:12px;color:var(--muted)}
+  .listmeta .res b{color:var(--ink);font-family:"JetBrains Mono",monospace}
+  .sortsel{
+    border:1px solid var(--line);background:var(--card);color:var(--ink-2);
+    border-radius:8px;font:inherit;font-size:12px;padding:5px 7px;outline:none;
+  }
+  .act.visit{color:var(--ink)}
+  .act.visit.on{background:var(--done);border-color:transparent;color:#fff}
+  .vfilter{display:flex;gap:0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:3px;box-shadow:var(--shadow)}
+  .vfilter .vf{flex:1;border:0;background:transparent;color:var(--ink-2);border-radius:8px;padding:7px 6px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+  .vfilter .vf.on{background:var(--navy);color:#fff}
+  .vfilter .vf[data-vf="done"].on{background:var(--done)}
+  .vfilter .vf .vn{font-family:"JetBrains Mono",monospace;font-size:10.5px;margin-left:2px;opacity:.8}
+  .vfilter .vf.on .vn{color:inherit}
+
+  /* ---------- dealer tickets ---------- */
+  .dealer-list{display:grid;gap:10px}
+  .ticket{
+    position:relative;background:var(--card);border:1px solid var(--line);
+    border-radius:14px;box-shadow:var(--shadow);overflow:hidden;
+  }
+  .ticket.visited{
+    border:1.5px solid var(--done);
+    background:linear-gradient(90deg,var(--done-soft) 0,var(--done-soft) 54px,var(--card) 54px);
+  }
+  .ticket.visited .ticket-top{padding-left:15px}
+  .ticket.visited h3{margin-left:15px}
+  .ticket-top{
+    display:flex;align-items:center;gap:7px;padding:11px 13px 0;
+    flex-wrap:wrap;
+  }
+  .code{font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:700;color:var(--ink-2);
+    background:var(--card-2);border:1px solid var(--line-soft);border-radius:6px;padding:2px 6px}
+  .br{font-size:10.5px;font-weight:700;color:var(--navy-2);background:var(--amber-soft);
+    border-radius:5px;padding:2px 6px;white-space:nowrap}
+  @media (prefers-color-scheme: dark){ .br{color:var(--amber)} }
+  .br.hq{color:#7a3d00;background:#ffe6bf}
+  .aistop .newtag{font-size:10px;font-weight:800;color:#fff;background:var(--navy-2);border-radius:5px;padding:1px 6px;white-space:nowrap}
+  @media (prefers-color-scheme: dark){ .aistop .newtag{color:#2a1c00;background:var(--amber)} }
+  .stamp{
+    margin-left:auto;font-family:"Pretendard",-apple-system,sans-serif;
+    font-size:11px;font-weight:800;letter-spacing:.01em;
+    color:#fff;background:var(--done);border:1px solid var(--done);
+    border-radius:99px;padding:2px 9px 2px 7px;white-space:nowrap;
+    display:inline-flex;align-items:center;gap:3px;
+  }
+  .vban{
+    display:flex;align-items:center;gap:6px;margin:11px 0 0;padding:8px 11px;
+    border-radius:10px;background:var(--done-soft);border:1px solid var(--done-line);
+    color:var(--done);font-size:12.5px;font-weight:800;
+  }
+  .vban small{font-weight:600;color:var(--ink-2);font-size:11px;margin-left:auto}
+  .tbl .note{display:block;font-size:11.5px;color:var(--ink-2);line-height:1.5}
+  .kv dd .alias{font-size:10.5px;color:var(--muted);margin-left:5px}
+  .ticket h3{
+    margin:6px 13px 0;font-size:18px;font-weight:800;letter-spacing:-.02em;
+    display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;
+  }
+  .ticket h3 .area{font-size:11.5px;font-weight:600;color:var(--muted)}
+  .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 9px;margin:9px 13px 0;font-size:12.5px}
+  .kv dt{color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.02em;padding-top:2px;white-space:nowrap}
+  .kv dd{margin:0;min-width:0;color:var(--ink-2);word-break:keep-all;overflow-wrap:anywhere}
+  .kv dd.link a{color:var(--navy-2);text-decoration:none;font-family:"JetBrains Mono",monospace;font-weight:600}
+  @media (prefers-color-scheme: dark){ .kv dd.link a{color:#7db6e8} }
+  .kv dd .na{color:var(--muted);font-style:normal}
+  /* ---------- 시공내역서 발급수 ---------- */
+  .sales{
+    margin:10px 13px 0;border:1px solid var(--line);border-radius:11px;
+    background:var(--card-2);overflow:hidden;
+  }
+  .sales-cap{
+    display:flex;align-items:center;gap:6px;padding:6px 10px 0;
+    font-size:10.5px;font-weight:800;color:var(--muted);letter-spacing:.03em;
+  }
+  .sales-cap::before{content:"";width:3px;height:10px;border-radius:2px;background:var(--amber)}
+  .sales-grid{
+    display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;
+    padding:3px 10px 8px;
+  }
+  .sales-grid .hd{font-size:10.5px;font-weight:700;color:var(--muted);text-align:right;padding:0 0 2px 14px;white-space:nowrap}
+  .sales-grid .rk{font-size:12px;font-weight:700;color:var(--ink-2);display:flex;align-items:center;gap:6px;white-space:nowrap;padding:2px 0}
+  .sales-grid .rk i{display:inline-block;width:6px;height:6px;border-radius:50%;flex:0 0 auto}
+  .sales-grid .rk.ultra i{background:var(--amber)}
+  .sales-grid .rk.pro i{background:var(--navy-2)}
+  .sales-grid .num{
+    font-family:"JetBrains Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;
+    font-size:13.5px;font-weight:700;color:var(--ink);text-align:right;padding:2px 0 2px 14px;white-space:nowrap;
+  }
+  .sales-grid .num small{font-size:10px;font-weight:600;color:var(--muted);margin-left:1px}
+  .sales-grid .num.z{color:var(--muted);font-weight:500}
+  .sales-grid .num.mo.on{color:#a86a00}
+  @media (prefers-color-scheme: dark){
+    .sales-grid .rk.pro i{background:#7db6e8}
+    .sales-grid .num.mo.on{color:var(--amber)}
+  }
+  .sales.none{margin:10px 13px 0;padding:7px 10px;font-size:11.5px;color:var(--muted);border:1px dashed var(--line);border-radius:11px;background:transparent}
+  .sheet .sales{margin:12px 0 0;background:var(--card-2)}
+  .sheet .sales.none{margin:12px 0 0}
+  .sheet .sales-grid .num{font-size:16px}
+  .sheet .sales-grid .rk{font-size:13px}
+  .perf{
+    margin:11px 0 0;height:1px;
+    background:repeating-linear-gradient(90deg,var(--line) 0 5px,transparent 5px 10px);
+  }
+  /* ---------- 동선 카드 : 고도몰 ID · 시공내역서 발급수 ---------- */
+  .gm{
+    font-family:"JetBrains Mono",ui-monospace,monospace;font-size:10.5px;font-weight:700;
+    color:var(--ink-2);background:var(--card-2);border:1px solid var(--line-soft);
+    border-radius:6px;padding:1px 6px;white-space:nowrap;letter-spacing:0;
+  }
+  .gm.none{color:var(--muted);font-weight:600;border-style:dashed;background:transparent}
+  .issq{
+    display:flex;flex-wrap:wrap;align-items:center;gap:1px 7px;margin-top:5px;
+    font-size:11px;color:var(--ink-2);line-height:1.55;word-break:keep-all;
+  }
+  .issq .cap{font-size:10px;font-weight:800;color:var(--muted);letter-spacing:.02em;white-space:nowrap}
+  .issq .u,.issq .p{white-space:nowrap}
+  .issq .u::before,.issq .p::before{
+    content:"";display:inline-block;width:5px;height:5px;border-radius:50%;
+    margin-right:4px;vertical-align:1px;
+  }
+  .issq .u::before{background:var(--amber)}
+  .issq .p::before{background:var(--navy-2)}
+  @media (prefers-color-scheme: dark){ .issq .p::before{background:#7db6e8} }
+  .issq em{font-style:normal;font-size:10px;color:var(--muted);letter-spacing:.01em}
+  .issq b{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11.5px;font-weight:700;color:var(--ink);letter-spacing:0}
+  .issq b.z{color:var(--muted);font-weight:500}
+  .issq .none{color:var(--muted)}
+  .aistop .issq{margin-top:4px}
+  .ticket-acts{display:flex;flex-wrap:wrap;gap:6px;padding:9px 11px 11px}
+  .act{
+    display:inline-flex;align-items:center;justify-content:center;gap:4px;
+    border:1px solid var(--line);background:var(--card-2);color:var(--ink-2);
+    border-radius:9px;padding:7px 9px;font-size:12px;font-weight:700;cursor:pointer;
+    text-decoration:none;white-space:nowrap;font-family:inherit;
+  }
+  .act:active{transform:scale(.97)}
+  .act.k{background:var(--kakao);border-color:transparent;color:var(--kakao-ink)}
+  .act.n{background:var(--naver);border-color:transparent;color:#fff}
+  .act.save{background:var(--navy-2);border-color:transparent;color:#fff}
+  .act.phone{color:var(--ink)}
+  .act.add.on{background:var(--amber);border-color:transparent;color:#241a03}
+  .act.stampbtn.on{background:var(--done);border-color:transparent;color:#fff}
+  .ticket-acts .grow{flex:1}
+
+  .more{
+    width:100%;margin:12px 0 0;border:1px dashed var(--line);background:transparent;
+    color:var(--ink-2);border-radius:12px;padding:12px;font:inherit;font-size:13px;font-weight:700;
+    cursor:pointer;
+  }
+  .empty{
+    text-align:center;color:var(--muted);font-size:13px;padding:34px 16px;
+    border:1px dashed var(--line);border-radius:14px;background:var(--card);
+  }
+
+  /* ---------- 화면 상단 이동 바 (뒤로·닫기) ---------- */
+  .snav{
+    display:inline-flex;align-items:center;justify-content:center;gap:5px;
+    border:1px solid var(--line);background:var(--card);color:var(--ink-2);
+    border-radius:9px;padding:7px 11px;font:inherit;font-size:12px;font-weight:800;
+    cursor:pointer;white-space:nowrap;min-height:34px;
+  }
+  .snav:active{transform:scale(.97)}
+  .snav.back{margin-right:auto}
+  .snav.close{color:var(--muted);font-weight:700}
+
+  /* ---------- route ---------- */
+  .subnav{
+    position:sticky;top:0;z-index:23;display:flex;align-items:center;gap:7px;
+    margin:-2px -14px 11px;padding:7px 14px;
+    background:var(--tab);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line-soft);
+  }
+  .subnav .cnt{
+    font-size:11.5px;font-weight:700;color:var(--muted);margin-left:auto;white-space:nowrap;
+  }
+  .subnav .cnt b{font-family:"JetBrains Mono",monospace;font-size:12.5px;color:var(--navy-2)}
+  @media (prefers-color-scheme: dark){ .subnav .cnt b{color:var(--amber)} }
+  @media (min-width:820px){
+    .subnav{margin-left:-20px;margin-right:-20px;padding-left:20px;padding-right:20px}
+  }
+  .route-head{display:grid;gap:9px;margin-bottom:12px}
+  .addbox{display:grid;gap:8px;margin-bottom:12px}
+  .rresults{display:grid;gap:6px}
+  .rrow{
+    display:flex;align-items:center;gap:9px;background:var(--card);border:1px solid var(--line);
+    border-radius:11px;padding:8px 10px;box-shadow:var(--shadow);
+  }
+  .rrow .txt{min-width:0;flex:1}
+  .rrow .txt b{display:block;font-size:13.5px;font-weight:800}
+  .rrow .txt span{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rrow .act{flex:0 0 auto;padding:6px 9px;font-size:11.5px}
+  .rrow .act.on{background:var(--amber);border-color:transparent;color:#241a03}
+  .refdays{margin-top:16px;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;background:var(--card)}
+  .refdays summary{font-size:12.5px;font-weight:700;color:var(--ink-2);cursor:pointer;list-style:none}
+  .refdays summary::-webkit-details-marker{display:none}
+  .refdays summary::before{content:"▸ ";color:var(--muted)}
+  .refdays[open] summary::before{content:"▾ "}
+  .endpoint{
+    display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);
+    border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);
+  }
+  .pin{
+    flex:0 0 auto;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
+    font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:700;
+  }
+  .pin.start{background:var(--navy);color:#fff}
+  .pin.end{background:var(--done);color:#fff}
+  .endpoint .txt{min-width:0;flex:1}
+  .endpoint .txt b{display:block;font-size:13.5px}
+  .endpoint .txt span{font-size:11.5px;color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .endpoint .acts{display:flex;gap:5px}
+  .endpoint .act{padding:6px 8px;font-size:11px}
+
+  .leg{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start}
+  .rail{display:flex;flex-direction:column;align-items:center;padding-top:3px}
+  .rail .dot{
+    width:24px;height:24px;border-radius:50%;background:var(--card);border:1.5px solid var(--navy);
+    color:var(--navy);font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:700;
+    display:grid;place-items:center;z-index:1;
+  }
+  @media (prefers-color-scheme: dark){ .rail .dot{border-color:var(--amber);color:var(--amber)} }
+  .rail .line{flex:1;width:0;border-left:2px dashed var(--line);margin:2px 0;min-height:16px}
+  .leg-body{padding:0 0 12px;min-width:0}
+  .leg-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 11px;box-shadow:var(--shadow)}
+  .leg-card .top{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
+  .leg-card .nm{font-size:14.5px;font-weight:800;letter-spacing:-.01em}
+  .leg-card .ad{font-size:11.5px;color:var(--muted);margin-top:2px;word-break:keep-all}
+  .leg-card .acts{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
+  .leg-card .acts .act{padding:5px 8px;font-size:11px}
+  .leg-meta{
+    display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);
+    padding:0 2px 6px;font-family:"JetBrains Mono",monospace;
+  }
+  .leg-meta .hrs{border-top:1px dashed var(--line);flex:1}
+  .ctl{display:flex;gap:4px;margin-left:auto}
+  .ctl button{
+    width:26px;height:26px;border-radius:7px;border:1px solid var(--line);background:var(--card-2);
+    color:var(--ink-2);font-size:12px;line-height:1;cursor:pointer;padding:0;
+  }
+  .ctl button:disabled{opacity:.35}
+  .route-bar{display:flex;gap:7px;flex-wrap:wrap;margin:2px 0 12px}
+  .route-bar .act{flex:1;min-width:104px;padding:10px}
+  .total-strip{
+    display:flex;justify-content:space-between;gap:10px;background:var(--navy);color:var(--navy-ink);
+    border-radius:12px;padding:10px 13px;font-size:12px;margin-bottom:11px;align-items:center;
+  }
+  .total-strip b{font-family:"JetBrains Mono",monospace;font-size:14px;color:var(--amber)}
+
+  /* ---------- branches ---------- */
+  .branch-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 13px;box-shadow:var(--shadow);margin-bottom:10px}
+  .branch-card .bh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .branch-card .bh b{font-size:16px;font-weight:800}
+  .branch-card .bh .cnt{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--muted)}
+  .branch-card .addr{font-size:12.5px;color:var(--ink-2);margin:6px 0 0}
+  .branch-card .tel{font-family:"JetBrains Mono",monospace;font-size:12.5px;font-weight:700;color:var(--navy-2);text-decoration:none}
+  .branch-card .acts{display:flex;gap:5px;flex-wrap:wrap;margin-top:9px}
+  .branch-card .acts .act{padding:6px 9px;font-size:11.5px}
+
+  /* ---------- log ---------- */
+  .log-item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:9px;box-shadow:var(--shadow)}
+  .log-item .lh{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}
+  .log-item .lh b{font-size:14px;font-weight:800}
+  .log-item .when{margin-left:auto;font-family:"JetBrains Mono",monospace;font-size:10.5px;color:var(--muted)}
+  .log-item p{margin:6px 0 0;font-size:13px;color:var(--ink-2);white-space:pre-wrap;word-break:break-word}
+  .log-item audio{width:100%;margin-top:8px;height:34px}
+  .log-item .acts{display:flex;gap:6px;margin-top:8px}
+
+  /* ---------- sheet ---------- */
+  .backdrop{
+    position:fixed;inset:0;background:#04121f66;backdrop-filter:blur(2px);
+    opacity:0;pointer-events:none;transition:opacity .2s;z-index:40;
+  }
+  .backdrop.on{opacity:1;pointer-events:auto}
+  .sheet{
+    position:fixed;left:0;right:0;bottom:0;z-index:41;
+    background:var(--card);border-radius:18px 18px 0 0;
+    max-height:92vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    transform:translateY(102%);transition:transform .26s cubic-bezier(.2,.8,.2,1);
+    padding:0 0 calc(18px + env(safe-area-inset-bottom));
+    box-shadow:0 -18px 50px -20px rgba(3,15,28,.6);
+    max-width:1080px;margin:0 auto;
+  }
+  .sheet.on{transform:translateY(0)}
+  .sheet-top{
+    position:sticky;top:0;z-index:3;background:var(--card);
+    border-bottom:1px solid var(--line-soft);padding:0 0 7px;
+  }
+  .sheet-grab{padding:8px 0 3px;display:grid;place-items:center}
+  .sheet-grab i{display:block;width:38px;height:4px;border-radius:99px;background:var(--line)}
+  .sheet-nav{display:flex;align-items:center;gap:7px;padding:0 13px}
+  .sheet-nav .snav{padding:6px 10px;font-size:11.5px;min-height:32px}
+  .sheet-inner{padding:2px 15px 0}
+  .sheet h2{margin:4px 0 0;font-size:21px;font-weight:800;letter-spacing:-.02em}
+  .sheet .sub{font-size:12px;color:var(--muted);margin-top:3px;display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+  .sheet .mapbox{margin:12px 0 0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .sheet .mapbox iframe{width:100%;height:210px;border:0;display:block}
+  .sheet .maplink{font-size:11.5px;padding:6px 11px;display:block;color:var(--navy-2);text-decoration:none}
+  .tbl{width:100%;border-collapse:collapse;margin:12px 0 0;font-size:13px}
+  .tbl th{width:88px;text-align:left;color:var(--muted);font-size:11px;font-weight:700;padding:7px 0;vertical-align:top;letter-spacing:.02em}
+  .tbl td{padding:7px 0;color:var(--ink-2);border-bottom:1px solid var(--line-soft);word-break:keep-all;overflow-wrap:anywhere}
+  .tbl tr:last-child td,.tbl tr:last-child th{border-bottom:0}
+  .sheet-acts{display:flex;gap:6px;flex-wrap:wrap;margin:13px 0 0}
+  .sheet-acts .act{flex:1;min-width:78px;padding:10px;font-size:12.5px}
+  .sec-title{
+    display:flex;align-items:center;gap:8px;margin:18px 0 8px;
+    font-family:"Do Hyeon",sans-serif;font-size:15px;letter-spacing:.01em;color:var(--ink);
+  }
+  .sec-title::after{content:"";flex:1;height:1px;background:repeating-linear-gradient(90deg,var(--line) 0 5px,transparent 5px 10px)}
+  .composer{display:grid;gap:7px}
+  .composer textarea{
+    width:100%;min-height:74px;resize:vertical;border:1px solid var(--line);border-radius:11px;
+    background:var(--card-2);color:var(--ink);font:inherit;font-size:14px;padding:10px 11px;outline:none;
+  }
+  .composer textarea:focus{border-color:var(--navy-2)}
+  .composer .row{display:flex;gap:6px;flex-wrap:wrap}
+  .composer .row .act{flex:1;padding:10px}
+  .pending{display:flex;align-items:center;gap:8px;background:var(--amber-soft);border-radius:10px;padding:7px 10px;font-size:12px;color:#5d430a}
+  @media (prefers-color-scheme: dark){ .pending{color:var(--amber)} }
+  .pending audio{height:30px;flex:1;min-width:0}
+  .cmts{display:grid;gap:8px;margin-top:10px}
+  .cmt{border:1px solid var(--line);border-radius:11px;padding:9px 11px;background:var(--card-2)}
+  .cmt .when{font-family:"JetBrains Mono",monospace;font-size:10.5px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+  .cmt p{margin:4px 0 0;font-size:13px;white-space:pre-wrap;word-break:break-word}
+  .cmt audio{width:100%;margin-top:6px;height:32px}
+  .cmt button{border:0;background:transparent;color:var(--muted);font-size:11px;cursor:pointer;padding:0;font-family:inherit}
+  .hint{font-size:11.5px;color:var(--muted);margin:8px 0 0;line-height:1.5}
+
+  /* ---------- tabbar ---------- */
+  .tabbar{
+    position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(4,1fr);
+    background:var(--tab);backdrop-filter:blur(12px);border-top:1px solid var(--line);
+    padding-bottom:env(safe-area-inset-bottom);
+  }
+  .tabbar button{
+    border:0;background:transparent;color:var(--muted);font:inherit;font-size:10.5px;font-weight:700;
+    padding:8px 2px 7px;display:grid;gap:2px;justify-items:center;cursor:pointer;position:relative;
+  }
+  .tabbar button svg{width:20px;height:20px;stroke-width:1.7}
+  .tabbar button.on{color:var(--navy)}
+  @media (prefers-color-scheme: dark){ .tabbar button.on{color:var(--amber)} }
+  .tabbar .badge{
+    position:absolute;top:4px;right:calc(50% - 20px);min-width:15px;height:15px;border-radius:99px;
+    background:var(--amber);color:#221a04;font-family:"JetBrains Mono",monospace;font-size:9.5px;
+    display:grid;place-items:center;padding:0 4px;font-weight:700;
+  }
+  .tabbar .badge.hide{display:none}
+
+  .toast{
+    position:fixed;left:50%;bottom:calc(74px + env(safe-area-inset-bottom));transform:translate(-50%,14px);
+    background:#0b1b2a;color:#fff;font-size:12.5px;font-weight:600;padding:9px 15px;border-radius:99px;
+    opacity:0;pointer-events:none;transition:.18s;z-index:60;max-width:88vw;text-align:center;
+  }
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+
+  .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;
+    border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  @media (min-width:820px){
+    .wrap{padding-left:20px;padding-right:20px}
+    .dealer-list{grid-template-columns:1fr 1fr}
+    .mast{margin-left:-20px;margin-right:-20px;border-radius:0 0 16px 16px}
+    .sheet{max-width:760px;border-radius:18px;bottom:18px;left:50%;transform:translate(-50%,102%)}
+    .sheet.on{transform:translate(-50%,0)}
+  }
+  .backup{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 13px 13px;box-shadow:var(--shadow)}
+  .backup .hint{margin:0 0 9px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="mast">
+    <div class="mast-kicker"><b>BLASK</b><span>FIELD ROUTE / 대리점 방문 관리</span></div>
+    <h1>대리점 방문 · 동선</h1>
+    <div class="mast-meta">
+      <span class="stat">대리점 <b id="statTotal">—</b></span>
+      <span class="stat hot">방문 <b id="statVisited">0</b></span>
+      <span class="stat">동선 <b id="statRoute">0</b></span>
+      <span class="mast-date" id="mastDate"></span>
+    </div>
+  </header>
+
+  <section class="hqprog" id="hqProg" aria-label="본사 방문 현황">
+    <div class="hqprog-l">
+      <span class="hqprog-t">방문 현황</span>
+      <b class="hqprog-n" id="hqProgCount">본사 (0/0)</b>
+      <span class="hqprog-cycle" id="hqProgCycle">1회차</span>
+    </div>
+    <div class="hqprog-track"><i id="hqProgFill"></i></div>
+  </section>
+
+  <main>
+    <!-- ================= 대리점 ================= -->
+    <section id="pane-dealers">
+      <div class="toolbar">
+        <div class="searchbar" id="searchbar">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="q" type="search" inputmode="search" autocomplete="off"
+                 placeholder="대리점명·상호·대표·주소·고도몰ID 검색">
+          <button type="button" id="qClear" aria-label="지우기">×</button>
+        </div>
+        <div class="aibox" id="aibox">
+          <div class="aibar">
+            <span class="ai-tag">AI</span>
+            <input id="aiText" type="text" autocomplete="off" enterkeyhint="go"
+                   placeholder="예) 구월점 근처 대리점을 방문할건데 5개 대리점 동선짜줘">
+            <button type="button" id="aiRun">실행</button>
+          </div>
+          <div class="aifoot">
+            <span class="ainote">기본 기준 지부: 본사 (41곳) · 지부명(카보드 등) 말하면 그 지부만 · 전체라고 말할 때만 전 지부 · 기준 대리점·지역은 동선에 포함 · N개 · 미방문 · 동선에 "OO점 추가"라고 하면 기존 동선에 합쳐 최적 재정렬</span>
+            <a class="ai-prompt" id="aiPrompt" href="prompt:대리점 동선 관리 앱에서 AI 요청사항으로 동선을 짜 줘.">피클에게 보내기</a>
+          </div>
+        </div>
+        <div class="chips" id="branchChips"></div>
+        <div class="vfilter" id="visitFilter" role="group" aria-label="방문 필터">
+          <button type="button" class="vf on" data-vf="all">전체</button>
+          <button type="button" class="vf" data-vf="todo">미방문</button>
+          <button type="button" class="vf" data-vf="done">다녀온 곳 <span class="vn" id="vfDoneCount">0</span></button>
+        </div>
+        <div class="listmeta">
+          <span class="res" id="resultMeta">불러오는 중…</span>
+          <select class="sortsel" id="sortSel">
+            <option value="relevance">관련도순</option>
+            <option value="sales">시공내역서 많은순</option>
+            <option value="name">이름순</option>
+            <option value="area">권역순</option>
+          </select>
+        </div>
+      </div>
+      <div id="aiResult"></div>
+      <div class="dealer-list" id="dealerList"></div>
+      <button type="button" class="more" id="moreBtn" style="display:none">더 보기</button>
+    </section>
+
+    <!-- ================= 동선 ================= -->
+    <section id="pane-route" hidden>
+      <div class="subnav" id="routeNav" role="group" aria-label="동선 화면 이동">
+        <button type="button" class="snav back" id="routeBack" aria-label="대리점 목록으로 돌아가기">← 대리점 목록</button>
+        <span class="cnt" id="routeNavCount">동선 <b>0</b>곳</span>
+        <button type="button" class="snav close" id="routeClose" aria-label="동선 화면 닫기">✕ 닫기</button>
+      </div>
+      <div class="route-head" id="routeHead"></div>
+      <div class="addbox">
+        <div class="searchbar" id="rSearchbar">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="rq" type="search" inputmode="search" autocomplete="off"
+                 placeholder="대리점명·주소·고도몰ID로 찾아서 담기">
+          <button type="button" id="rqClear" aria-label="지우기">×</button>
+        </div>
+        <div id="rResults" class="rresults"></div>
+      </div>
+      <div class="total-strip" id="routeTotal" hidden></div>
+      <div class="route-bar" id="routeBar"></div>
+      <ol class="legs" id="legs" style="list-style:none;margin:0;padding:0;display:grid;gap:0"></ol>
+      <div id="routeEmpty" class="empty" hidden></div>
+      <details class="refdays" id="refDays">
+        <summary>참고 · 본사 추천 동선 1~7일차</summary>
+        <div class="chips" id="presets" style="margin:9px 0 4px"></div>
+        <p class="hint">사이트1에 있던 추천 동선을 그대로 불러오는 참고용입니다. 실제 방문은 위에서 직접 골라 담고 순서를 정하세요.</p>
+      </details>
+    </section>
+
+    <!-- ================= 지부 ================= -->
+    <section id="pane-branches" hidden>
+      <div id="branchList"></div>
+    </section>
+
+    <!-- ================= 기록 ================= -->
+    <section id="pane-log" hidden>
+      <div class="chips" id="logChips" style="margin-bottom:10px"></div>
+      <div id="logList"></div>
+      <div class="hint">방문 확인·코멘트·동선은 이 기기의 브라우저 저장소에 저장되어 앱을 껐다 켜도 남습니다. 기기를 바꾸거나 브라우저 데이터를 지우기 전에는 아래에서 백업해 두세요.</div>
+      <div class="backup" id="backupBox">
+        <div class="sec-title">백업 · 다른 기기로 옮기기</div>
+        <p class="hint">방문 확인·코멘트·동선을 JSON 파일로 내보내고 불러올 수 있습니다. 녹음 파일은 백업에 포함되지 않습니다.</p>
+        <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="act" id="bkExport">JSON 내보내기</button>
+          <button type="button" class="act" id="bkImportBtn">JSON 불러오기</button>
+          <input type="file" id="bkImport" accept="application/json,.json" hidden>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<nav class="tabbar">
+  <button type="button" data-tab="dealers" class="on">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 20V7l8-3 8 3v13"/><path d="M9 20v-6h6v6"/></svg>
+    대리점
+  </button>
+  <button type="button" data-tab="route">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.4 6H14a4 4 0 0 1 0 8H9a4 4 0 0 0 0 8h6.6"/></svg>
+    동선
+    <span class="badge hide" id="routeBadge">0</span>
+  </button>
+  <button type="button" data-tab="branches">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3v18"/><path d="M12 7h6l2 3-2 3h-6"/><path d="M12 15H6l-2 3 2 3h6"/></svg>
+    지부
+  </button>
+  <button type="button" data-tab="log">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 4h11l3 3v13H5z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+    기록
+  </button>
+</nav>
+
+<div class="backdrop" id="backdrop"></div>
+<section class="sheet" id="sheet" aria-hidden="true">
+  <div class="sheet-top">
+    <div class="sheet-grab"><i></i></div>
+    <div class="sheet-nav" role="group" aria-label="상세 화면 이동">
+      <button type="button" class="snav back" id="sheetBack" aria-label="대리점 목록으로 돌아가기">← 대리점 목록</button>
+      <button type="button" class="snav close" id="sheetClose" aria-label="상세 닫기">✕ 닫기</button>
+    </div>
+  </div>
+  <div class="sheet-inner" id="sheetInner"></div>
+</section>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(async function(){
+  "use strict";
+
+  /* 정적 웹 버전: data.json 하나를 불러와 모든 기능을 브라우저 안에서 처리한다. */
+  let DATA;
+  try {
+    const _r = await fetch('data.json', {cache: 'no-cache'});
+    if (!_r.ok) throw new Error('HTTP ' + _r.status);
+    DATA = await _r.json();
+  } catch (e) {
+    document.body.innerHTML = '<div style="padding:24px;font-family:sans-serif;line-height:1.6">데이터를 불러오지 못했습니다. 네트워크 상태를 확인한 뒤 다시 열어 주세요.<br><small>' + String(e && e.message || e).replace(/[<>&]/g, '') + '</small></div>';
+    return;
+  }
+  const META = DATA.meta || {};
+  const DEALERS = Array.isArray(DATA.dealers) ? DATA.dealers : [];
+  const PLACES = META.places || {};
+  const BRANCHES = Array.isArray(META.branches) ? META.branches : [];
+  const DAYS = Array.isArray(META.days) ? META.days : [];
+  const BR_COUNTS = META.branchCounts || {};
+  const HQ = Object.assign({exact:1}, PLACES.hq || {name:'블라스크 본사', addr:'경기도 성남시 분당구 대왕판교로 241', lat:37.36495, lon:127.10112});
+  const HOME = Object.assign({exact:1}, PLACES.home || {name:'고덕자이', addr:'서울특별시 강동구 상일로 55', lat:37.55239, lon:127.17066});
+
+  const state = {
+    tab: 'dealers',
+    q: '', branch: '본사', sort: 'relevance', visitFilter: 'all',
+    page: 1, size: 20, total: 0, items: [], busy: false,
+    route: [],          // [{id,name,addr,phone,branch,area,lat,lon,exact,issued}]
+    visited: new Set(),
+    hqIds: new Set(DEALERS.filter(r => r.branch === '본사').map(r => r.id)),
+    hqTotal: 0,
+    cycleNo: 1,
+    sheetId: null,
+    pendingAudio: null,
+    logFilter: 'all',
+    presetTimes: {},
+    found: {},
+    sheetDealer: null,
+    ai: null,
+    aiApplied: null,   /* 마지막으로 AI가 동선 탭에 넣은 id 목록 */
+    aiBusy: false,
+    prevTab: null      /* 직전에 보던 탭 — 동선 화면의 ✕ 닫기가 돌아갈 곳 */
+  };
+  let activePreset = -1;
+
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmt = n => (n == null || isNaN(n)) ? '0' : Number(n).toLocaleString('ko-KR');
+  const digits = p => String(p || '').replace(/[^\d+]/g, '');
+  const enc = s => encodeURIComponent(String(s == null ? '' : s));
+
+  function toast(msg, ms){
+    const t = $('#toast'); t.textContent = msg; t.classList.add('on');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), ms || 1900);
+  }
+
+  /* ---------------- navigation links ----------------
+     일반 모바일 웹이므로 카카오맵(kakaomap://)·네이버지도(nmap://) 앱 스킴을 먼저 시도하고,
+     700ms 안에 앱으로 넘어가지 않으면(페이지가 그대로 보이면) 공식 HTTPS 링크로 폴백한다. */
+  const APP_URL = 'https://apsmart0753-hub.github.io/dealer-navi/';
+  const EXT = ' target="_blank" rel="noopener"';
+  function hasExact(p){ return !!(p && p.lat && p.lon && p.exact); }
+  function kakaoRouteFor(p){
+    if (hasExact(p)) return {
+      scheme: 'kakaomap://route?ep=' + p.lat + ',' + p.lon + '&by=CAR',
+      web: 'https://map.kakao.com/link/to/' + enc(p.name || '목적지') + ',' + p.lat + ',' + p.lon
+    };
+    const q = p.addr || p.name || '';
+    return {
+      scheme: 'kakaomap://search?q=' + enc(q),
+      web: 'https://map.kakao.com/link/search/' + enc(q)
+    };
+  }
+  function naverRouteFor(p){
+    if (hasExact(p)) return {
+      scheme: 'nmap://navigation?dlat=' + p.lat + '&dlng=' + p.lon + '&dname=' + enc(p.name || '목적지') + '&appname=' + enc(APP_URL),
+      web: 'https://m.map.naver.com/route.nhn?menu=route&ename=' + enc(p.name || '목적지')
+        + '&ex=' + p.lon + '&ey=' + p.lat + '&pathType=0&showMap=true'
+    };
+    const q = p.addr || p.name || '';
+    return {
+      scheme: 'nmap://search?query=' + enc(q) + '&appname=' + enc(APP_URL),
+      web: 'https://m.map.naver.com/search2/search.nhn?query=' + enc(q)
+    };
+  }
+  function kakaoRouteChain(pts){
+    if (!pts || pts.length < 2 || !pts.every(hasExact)) return null;
+    const sp = pts[0], ep = pts[pts.length - 1];
+    let u = 'kakaomap://route?sp=' + sp.lat + ',' + sp.lon;
+    for (let i = 1; i < pts.length - 1; i++) u += '&vp=' + pts[i].lat + ',' + pts[i].lon;
+    u += '&ep=' + ep.lat + ',' + ep.lon + '&by=CAR';
+    const web = 'https://map.kakao.com/link/by/car/' + pts.map(p => enc(p.name || '지점') + ',' + p.lat + ',' + p.lon).join('/');
+    return {scheme: u, web: web};
+  }
+  function naverRouteChain(pts){
+    if (!pts || pts.length < 2 || !pts.every(hasExact)) return null;
+    const sp = pts[0], ep = pts[pts.length - 1];
+    let u = 'nmap://route/car?slat=' + sp.lat + '&slng=' + sp.lon + '&sname=' + enc(sp.name || '출발지');
+    for (let i = 1; i < pts.length - 1; i++) {
+      u += '&v' + i + 'lat=' + pts[i].lat + '&v' + i + 'lng=' + pts[i].lon + '&v' + i + 'name=' + enc(pts[i].name || ('경유지' + i));
+    }
+    u += '&dlat=' + ep.lat + '&dlng=' + ep.lon + '&dname=' + enc(ep.name || '도착지') + '&appname=' + enc(APP_URL);
+    const web = 'https://m.map.naver.com/route.nhn?menu=route'
+      + '&sname=' + enc(sp.name || '출발지') + '&sx=' + sp.lon + '&sy=' + sp.lat
+      + '&ename=' + enc(ep.name || '도착지') + '&ex=' + ep.lon + '&ey=' + ep.lat
+      + '&pathType=0&showMap=true';
+    return {scheme: u, web: web};
+  }
+  function kakaoPlaceLink(p){
+    if (hasExact(p)) return 'https://map.kakao.com/link/map/' + enc(p.name || '목적지') + ',' + p.lat + ',' + p.lon;
+    return 'https://map.kakao.com/link/search/' + enc(p.addr || p.name || '');
+  }
+  function naverPlaceLink(p){
+    return 'https://m.map.naver.com/search2/search.nhn?query=' + enc(p.name || p.addr || '');
+  }
+  function legLinks(from, to){
+    if (from.lat && from.exact && to.lat && to.exact){
+      const pts = [
+        {name: from.name, lat: from.lat, lon: from.lon, exact: 1},
+        {name: to.name, lat: to.lat, lon: to.lon, exact: 1}
+      ];
+      return {k: kakaoRouteChain(pts), n: naverRouteChain(pts)};
+    }
+    return {k: kakaoRouteFor(to), n: naverRouteFor(to)};
+  }
+  function navAnchor(cls, label, r){
+    if (!r) return '';
+    return '<a class="act ' + cls + '" href="' + esc(r.web) + '" data-scheme="' + esc(r.scheme || '') + '">' + label + '</a>';
+  }
+  /* 카카오·네이버 이동 버튼 한 쌍 (라벨은 카카오 / 네이버) */
+  function navHTML(kr, nr){
+    return navAnchor('k', '카카오', kr) + navAnchor('n', '네이버', nr);
+  }
+  /* 앱 스킴 실행 → 700ms 안에 페이지를 떠나지 않으면 HTTPS 폴백 */
+  let _schemeBusy = false;
+  function launchScheme(scheme, fallback){
+    if (!scheme){ if (fallback) window.location.href = fallback; return; }
+    if (_schemeBusy) return;
+    _schemeBusy = true;
+    setTimeout(() => { _schemeBusy = false; }, 1200);
+    let left = false;
+    const onVis = () => { if (document.hidden) left = true; };
+    document.addEventListener('visibilitychange', onVis);
+    const timer = setTimeout(() => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (!left && document.visibilityState === 'visible' && fallback) window.location.href = fallback;
+    }, 700);
+    window.addEventListener('pagehide', () => {
+      clearTimeout(timer); document.removeEventListener('visibilitychange', onVis);
+    }, {once: true});
+    try {
+      window.location.href = scheme;
+    } catch (e) {
+      clearTimeout(timer); document.removeEventListener('visibilitychange', onVis);
+      if (fallback) window.location.href = fallback;
+    }
+  }
+  document.addEventListener('click', e => {
+    const a = e.target && e.target.closest ? e.target.closest('a[data-scheme]') : null;
+    if (!a) return;
+    const scheme = a.getAttribute('data-scheme');
+    if (!scheme) return;
+    e.preventDefault();
+    launchScheme(scheme, a.getAttribute('href'));
+  }, true);
+
+  /* ---------------- geo ---------------- */
+  function km(a, b){
+    if (!a.lat || !b.lat) return null;
+    const R = 6371, dLat = (b.lat - a.lat) * Math.PI / 180, dLon = (b.lon - a.lon) * Math.PI / 180;
+    const s = Math.sin(dLat/2)**2 + Math.cos(a.lat*Math.PI/180) * Math.cos(b.lat*Math.PI/180) * Math.sin(dLon/2)**2;
+    return 2 * R * Math.asin(Math.sqrt(s));
+  }
+  function minutes(d){ return d == null ? null : Math.max(8, Math.round(d * 1.35 / 32 * 60 + 7)); }
+
+  /* ---------------- local data layer (정적 웹: 서버 API 대신 브라우저에서 처리) ---------------- */
+  const LS_VISITS = 'navi:visits';
+  const LS_CYCLES = 'navi:cycles';
+  const LS_COMMENTS = 'navi:comments';
+  const KNOWN_BRANCHES = ["본사", "카보드", "엘케이글로벌", "레인보우케이", "모빌리언", "동성윈텍", "바이널랩", "휴보스", "엔드리스", "빅필드컴퍼니"];
+  const PROVINCE_TOKENS = new Set(["서울","경기","인천","부산","대구","대전","울산","광주","세종","충북","충남","전북","전남","경북","경남","제주","강원","서울광역시","인천특별시","세종특별시","제주특별시"]);
+
+  function lsGet(k, def){
+    try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
+  }
+  function lsSet(k, v){
+    try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; }
+  }
+  function nowISO(){
+    const d = new Date(), pad = n => String(n).padStart(2, '0');
+    const off = -d.getTimezoneOffset(), sg = off >= 0 ? '+' : '-', ab = Math.abs(off);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + sg + pad(Math.floor(ab / 60)) + ':' + pad(ab % 60);
+  }
+  function todayISO(){
+    const d = new Date(), pad = n => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function readVisited(){ const v = lsGet(LS_VISITS, []); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; }
+  function writeVisited(ids){ lsSet(LS_VISITS, Array.from(new Set(ids))); }
+  function readCycles(){ const v = lsGet(LS_CYCLES, []); return Array.isArray(v) ? v : []; }
+  function currentCycleNo(){ let last = 0; readCycles().forEach(c => { if (((c && c.cycle) || 0) > last) last = c.cycle || 0; }); return last + 1; }
+  function readComments(){ const v = lsGet(LS_COMMENTS, []); return Array.isArray(v) ? v.filter(c => c && c.id) : []; }
+  function writeComments(list){ return lsSet(LS_COMMENTS, list); }
+  function syncStore(){ state.visited = new Set(readVisited()); state.cycleNo = currentCycleNo(); }
+
+  function norm(s){ return String(s || '').toLowerCase().replace(/-/g, '').replace(/ /g, ''); }
+  function activity(r){
+    if (!r) return 0;
+    const sv = r.sales;
+    if (sv == null) return r.issued || 0;
+    return (sv.cu || 0) + (sv.ce || 0);
+  }
+  function hqIds(){ return DEALERS.filter(r => r.branch === '본사').map(r => r.id); }
+  function findDealer(key){
+    key = String(key == null ? '' : key).trim();
+    if (!key) return null;
+    const r = DEALERS.find(x => x.id === key);
+    if (r) return r;
+    const exact = DEALERS.filter(x => x.name === key || (x.aliases || []).includes(key));
+    if (exact.length){
+      exact.sort((a, b) => ((a.lat != null ? 0 : 1) - (b.lat != null ? 0 : 1)) || (activity(b) - activity(a)));
+      return exact[0];
+    }
+    const nk = norm(key);
+    if (nk.length >= 2){
+      const loose = DEALERS.filter(x => norm(x.name).includes(nk) || (x.aliases || []).some(a => norm(a).includes(nk)));
+      if (loose.length === 1) return loose[0];
+    }
+    return null;
+  }
+  function dealerPublic(r, vs){
+    return {
+      id: r.id, name: r.name || '', addr: r.addr || '', phone: r.phone || '', branch: r.branch || '',
+      mallId: r.mallId || '', biz: r.biz || '', ceo: r.ceo || '',
+      issued: r.issued == null ? null : r.issued,
+      area: r.area || '', lat: r.lat == null ? null : r.lat, lon: r.lon == null ? null : r.lon,
+      exact: r.exact ? 1 : 0, sales: r.sales == null ? null : r.sales,
+      note: r.note || '', aliases: r.aliases || [],
+      visited: vs.has(r.id) ? 1 : 0
+    };
+  }
+  function clientDealers(p){
+    const q = (p.get('q') || '').trim();
+    const branch = (p.get('branch') || '').trim();
+    const ids = (p.get('ids') || '').trim();
+    const sort = (p.get('sort') || 'relevance').trim();
+    const onlyVisited = p.get('visited');
+    const page = Math.max(1, parseInt(p.get('page') || '1', 10) || 1);
+    const size = Math.min(60, Math.max(1, parseInt(p.get('size') || '20', 10) || 20));
+    let rows = DEALERS.slice();
+    if (ids){
+      const want = ids.split(',').map(x => x.trim()).filter(Boolean);
+      const byId = new Map(DEALERS.map(r => [r.id, r]));
+      rows = want.map(i => byId.get(i)).filter(Boolean);
+    } else {
+      if (branch && branch !== '전체' && branch !== 'all') rows = rows.filter(r => r.branch === branch);
+      if (q){
+        const qq = q.toLowerCase(), nq = norm(q);
+        const score = r => {
+          const name = (r.name || '').toLowerCase();
+          if (name.startsWith(qq)) return 0;
+          if (name.includes(qq)) return 1;
+          if ((r.aliases || []).some(a => (a || '').toLowerCase().includes(qq))) return 1;
+          if ((r.id || '').toLowerCase() === qq || (nq && nq === norm(r.id))) return 0;
+          if (r.mallId && nq && norm(r.mallId).includes(nq)) return 1;
+          if ((r.biz || '').toLowerCase().includes(qq) || (r.ceo || '').includes(qq)) return 1;
+          if ((r.addr || '').toLowerCase().includes(qq)) return 2;
+          if (nq && norm(r.phone).includes(nq)) return 2;
+          if ((r.branch || '').toLowerCase().includes(qq) || (r.area || '').toLowerCase().includes(qq)) return 3;
+          return 99;
+        };
+        const scored = [];
+        rows.forEach(r => { const sc = score(r); if (sc < 99) scored.push([sc, r]); });
+        if (sort === 'relevance') scored.sort((a, b) => (a[0] - b[0]) || (activity(b[1]) - activity(a[1])));
+        rows = scored.map(x => x[1]);
+      }
+      if (sort === 'sales' || sort === 'issued'){
+        rows = rows.slice().sort((a, b) => activity(b) - activity(a));
+      } else if (sort === 'name'){
+        rows = rows.slice().sort((a, b) => { const x = a.name || '', y = b.name || ''; return x < y ? -1 : x > y ? 1 : 0; });
+      } else if (sort === 'area'){
+        rows = rows.slice().sort((a, b) => {
+          const x = a.area || '힣', y = b.area || '힣';
+          if (x !== y) return x < y ? -1 : 1;
+          return activity(b) - activity(a);
+        });
+      } else if (!q){
+        rows = rows.slice().sort((a, b) => activity(b) - activity(a));
+      }
+    }
+    const vs = new Set(readVisited());
+    if (onlyVisited === '1') rows = rows.filter(r => vs.has(r.id));
+    else if (onlyVisited === '0') rows = rows.filter(r => !vs.has(r.id));
+    const total = rows.length;
+    const start = (page - 1) * size;
+    const chunk = rows.slice(start, start + size);
+    return {ok: true, total: total, page: page, size: size, items: chunk.map(r => dealerPublic(r, vs))};
+  }
+  function clientDealer(id){
+    const row = findDealer(id);
+    if (!row) throw new Error('대리점을 찾을 수 없습니다.');
+    const vs = new Set(readVisited());
+    const comments = readComments()
+      .filter(c => c.dealerId === row.id)
+      .slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .map(c => ({id: c.id, body: c.body, created_at: c.created_at, mime: c.mime || '', bytes: c.bytes || 0}));
+    const out = dealerPublic(row, vs);
+    out.visited = vs.has(row.id) ? 1 : 0;
+    out.comments = comments;
+    return {ok: true, dealer: out};
+  }
+  function clientVisit(payload){
+    const found = findDealer(payload.id);
+    if (!found) throw new Error('등록되지 않은 대리점입니다.');
+    const did = found.id, visited = payload.visited ? 1 : 0;
+    const hq = hqIds();
+    const vs = new Set(readVisited());
+    if (visited) vs.add(did); else vs.delete(did);
+    writeVisited(Array.from(vs));
+    let reset = false, completed = null;
+    if (hq.length && hq.every(i => vs.has(i))){
+      const cycles = readCycles();
+      let last = 0; cycles.forEach(c => { last = Math.max(last, (c && c.cycle) || 0); });
+      completed = last + 1;
+      cycles.push({cycle: completed, completedAt: nowISO(), count: hq.length});
+      lsSet(LS_CYCLES, cycles);
+      hq.forEach(i => vs.delete(i));
+      writeVisited(Array.from(vs));
+      reset = true;
+    }
+    const leftN = hq.filter(i => vs.has(i)).length;
+    return {ok: true, id: did, visited: reset ? 0 : visited, visitedCount: vs.size,
+      visitedIds: Array.from(vs).sort(), hqVisited: leftN, hqTotal: hq.length,
+      reset_triggered: reset, cycle: reset ? completed : null,
+      currentCycle: currentCycleNo(), cycles: readCycles()};
+  }
+  function newId(){
+    let out = '';
+    try { const a = new Uint8Array(6); crypto.getRandomValues(a); a.forEach(x => { out += x.toString(16).padStart(2, '0'); }); }
+    catch (e) { out = Math.random().toString(16).slice(2, 14).padEnd(12, '0'); }
+    return out.slice(0, 12);
+  }
+  function clientComment(payload){
+    const dealerId = String(payload.id || '').trim();
+    let body = String(payload.text || '').trim();
+    if (!dealerId || !DEALERS.some(r => r.id === dealerId)) throw new Error('등록되지 않은 대리점입니다.');
+    if (!body) throw new Error('내용을 입력해 주세요.');
+    if (body.length > 4000) body = body.slice(0, 4000);
+    const cid = newId(), created = nowISO();
+    const list = readComments();
+    list.push({id: cid, dealerId: dealerId, body: body, created_at: created, mime: '', bytes: 0});
+    if (!writeComments(list)) throw new Error('저장 공간이 부족합니다. (브라우저 저장소)');
+    return {ok: true, comment: {id: cid, body: body, created_at: created}};
+  }
+  function clientCommentDelete(cid){
+    const list = readComments();
+    const i = list.findIndex(c => c.id === cid);
+    if (i < 0) throw new Error('코멘트를 찾을 수 없습니다.');
+    list.splice(i, 1);
+    writeComments(list);
+    idbDel(cid);
+    return {ok: true, id: cid};
+  }
+  function clientVisits(p){
+    const limit = Math.min(200, Math.max(1, parseInt(p.get('limit') || '60', 10) || 60));
+    const day = (p.get('day') || '').trim();
+    const names = new Map(DEALERS.map(r => [r.id, r]));
+    const list = readComments().slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const vs = readVisited().slice().sort();
+    const items = [];
+    for (const c of list){
+      if (items.length >= limit) break;
+      if (day && !String(c.created_at || '').startsWith(day)) continue;
+      const d = names.get(c.dealerId) || {};
+      items.push({id: c.id, dealerId: c.dealerId, dealerName: d.name || c.dealerId,
+        branch: d.branch || '', phone: d.phone || '', body: c.body,
+        created_at: c.created_at, mime: c.mime || '', bytes: c.bytes || 0});
+    }
+    return {ok: true, items: items, visited: vs, visitedCount: vs.length, today: todayISO()};
+  }
+
+  /* ---------------- IndexedDB (녹음 파일 보관) ---------------- */
+  let _idbP = null;
+  function idb(){
+    if (!_idbP) _idbP = new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error('IndexedDB를 사용할 수 없습니다.'));
+      const r = indexedDB.open('navi-audio', 1);
+      r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('audio')) db.createObjectStore('audio'); };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error || new Error('IndexedDB 오류'));
+    });
+    return _idbP;
+  }
+  async function idbPut(k, blob){
+    const db = await idb();
+    await new Promise((res, rej) => {
+      const tx = db.transaction('audio', 'readwrite');
+      tx.objectStore('audio').put(blob, k);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error || new Error('음성 저장 실패'));
+    });
+  }
+  async function idbGet(k){
+    const db = await idb();
+    return await new Promise((res, rej) => {
+      const tx = db.transaction('audio', 'readonly');
+      const rq = tx.objectStore('audio').get(k);
+      rq.onsuccess = () => res(rq.result || null);
+      rq.onerror = () => rej(rq.error);
+    });
+  }
+  function idbDel(k){
+    idb().then(db => { const tx = db.transaction('audio', 'readwrite'); tx.objectStore('audio').delete(k); }).catch(() => {});
+  }
+  function hydrateAudio(root){
+    (root || document).querySelectorAll('audio[data-cid]').forEach(el => {
+      if (el.getAttribute('data-hydrated')) return;
+      el.setAttribute('data-hydrated', '1');
+      const cid = el.getAttribute('data-cid');
+      idbGet(cid).then(blob => { if (blob) el.src = URL.createObjectURL(blob); }).catch(() => {});
+    });
+  }
+
+  /* ---------------- AI 동선 (서버 로직을 그대로 이식) ---------------- */
+  function _km(a, b){
+    if (a == null || b == null || a.lat == null || b.lat == null) return null;
+    const lat1 = Number(a.lat), lon1 = Number(a.lon), lat2 = Number(b.lat), lon2 = Number(b.lon);
+    if ([lat1, lon1, lat2, lon2].some(v => isNaN(v))) return null;
+    const R = 6371.0, dLat = (lat2 - lat1) * Math.PI / 180, dLon = (lon2 - lon1) * Math.PI / 180;
+    const sn = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(sn));
+  }
+  function _minutes(d){ return d == null ? null : Math.max(8, Math.round(d * 1.35 / 32 * 60 + 7)); }
+  function _cleanName(n){ return String(n || '').replace(/^[\s*·•\-]+/, '').trim(); }
+  function _centroid(rows){
+    const pts = rows.filter(r => r.lat != null && r.lon != null);
+    if (!pts.length) return [null, null];
+    return [pts.reduce((sum, r) => sum + Number(r.lat), 0) / pts.length,
+            pts.reduce((sum, r) => sum + Number(r.lon), 0) / pts.length];
+  }
+  function _nearestOrder(start, stops){
+    const rest = stops.slice(), ordered = [];
+    let cur = start;
+    while (rest.length){
+      let bi = 0, bd = Infinity;
+      for (let i = 0; i < rest.length; i++){
+        const d = _km(cur, rest[i]);
+        const sc = d == null ? 9999 : d;
+        if (sc < bd){ bd = sc; bi = i; }
+      }
+      const nxt = rest.splice(bi, 1)[0];
+      ordered.push(nxt); cur = nxt;
+    }
+    return ordered;
+  }
+  function _pathKm(start, ordered, end){
+    let total = 0.0, prev = start;
+    for (const r of ordered){ const d = _km(prev, r); if (d != null) total += d; prev = r; }
+    if (end != null && ordered.length){ const d = _km(prev, end); if (d != null) total += d; }
+    return total;
+  }
+  function _optimizeOrder(start, stops, end){
+    const pts = stops.filter(r => r.lat != null && r.lon != null);
+    const nocoord = stops.filter(r => r.lat == null || r.lon == null);
+    const n = pts.length;
+    if (n <= 1) return pts.concat(nocoord);
+    const INF = Infinity;
+    const dm = (a, b) => { const v = _km(a, b); return v == null ? INF : v; };
+    if (n <= 12){
+      const full = 1 << n;
+      const dp = Array.from({length: full}, () => new Array(n).fill(INF));
+      const parent = Array.from({length: full}, () => new Array(n).fill(-1));
+      for (let i = 0; i < n; i++) dp[1 << i][i] = dm(start, pts[i]);
+      for (let mask = 0; mask < full; mask++){
+        const row = dp[mask];
+        for (let i = 0; i < n; i++){
+          const cur = row[i];
+          if (cur === INF || !(mask & (1 << i))) continue;
+          for (let j = 0; j < n; j++){
+            if (mask & (1 << j)) continue;
+            const nm = mask | (1 << j), nd = cur + dm(pts[i], pts[j]);
+            if (nd < dp[nm][j]){ dp[nm][j] = nd; parent[nm][j] = i; }
+          }
+        }
+      }
+      const last = full - 1;
+      let bestI = -1, best = INF;
+      for (let i = 0; i < n; i++){
+        if (dp[last][i] === INF) continue;
+        const tt = dp[last][i] + (end != null ? dm(pts[i], end) : 0.0);
+        if (tt < best){ best = tt; bestI = i; }
+      }
+      const order = [];
+      let mask = last, i = bestI;
+      while (i >= 0){ order.push(pts[i]); const pi = parent[mask][i]; mask ^= (1 << i); i = pi; }
+      order.reverse();
+      return order.concat(nocoord);
+    }
+    let ordered = _nearestOrder(start, pts);
+    let improved = true;
+    while (improved){
+      improved = false;
+      let base = _pathKm(start, ordered, end);
+      for (let i = 0; i < n - 1; i++){
+        for (let j = i + 1; j < n; j++){
+          const cand = ordered.slice(0, i).concat(ordered.slice(i, j + 1).reverse(), ordered.slice(j + 1));
+          const c = _pathKm(start, cand, end);
+          if (c + 1e-9 < base){ ordered = cand; base = c; improved = true; }
+        }
+      }
+    }
+    return ordered.concat(nocoord);
+  }
+  function _brief(r, extra){
+    const out = {
+      id: r.id != null ? r.id : null, name: r.name || '', addr: r.addr || '',
+      phone: r.phone || '', branch: r.branch || '', area: r.area || '',
+      mallId: r.mallId || '', lat: r.lat == null ? null : r.lat, lon: r.lon == null ? null : r.lon,
+      exact: r.exact ? 1 : 0, issued: r.issued == null ? null : r.issued,
+      sales: r.sales == null ? null : r.sales, activity: activity(r)
+    };
+    if (extra) Object.assign(out, extra);
+    return out;
+  }
+  function _matchAreas(tt, rows){
+    const areas = Array.from(new Set(rows.map(r => r.area || '').filter(Boolean))).sort();
+    const compact = {}; areas.forEach(a => { compact[a] = a.replace(/ /g, ''); });
+    const whole = areas.filter(a => compact[a] && tt.includes(compact[a]));
+    if (whole.length){
+      const longest = Math.max.apply(null, whole.map(a => compact[a].length));
+      return whole.filter(a => compact[a].length === longest);
+    }
+    const index = {};
+    for (const a of areas){
+      for (const tok of a.split(/\s+/)){
+        const keys = new Set([tok]);
+        if (tok.length >= 3 && '구시군'.includes(tok.slice(-1))) keys.add(tok.slice(0, -1));
+        keys.forEach(k => { if (k.length >= 2){ if (!index[k]) index[k] = new Set(); index[k].add(a); } });
+      }
+    }
+    const hits = Object.keys(index).filter(k => tt.includes(k)).map(k => [k, index[k]]);
+    if (!hits.length) return [];
+    hits.sort((x, y) => {
+      const px = PROVINCE_TOKENS.has(x[0]) ? 1 : 0, py = PROVINCE_TOKENS.has(y[0]) ? 1 : 0;
+      if (px !== py) return px - py;
+      return y[0].length - x[0].length;
+    });
+    return Array.from(hits[0][1]).sort();
+  }
+  function aiPlan(text, rows, visited){
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    const tt = t.replace(/ /g, '');
+    const m = t.match(/(\d+)\s*(?:개|곳|군데)/);
+    let count = m ? parseInt(m[1], 10) : 5;
+    count = Math.max(1, Math.min(30, count));
+
+    const mentioned = KNOWN_BRANCHES.filter(b => tt.includes(b));
+    let branchScope, scope;
+    if (mentioned.length){ branchScope = mentioned.slice(); }
+    else if (tt.includes('전체')){ branchScope = null; }
+    else { branchScope = ['본사']; }
+    let scopeRows = rows.filter(r => branchScope == null || branchScope.includes(r.branch));
+    let branchLabel = branchScope ? branchScope.join(' · ') : '전체';
+    let branchCount = scopeRows.length;
+    if (branchScope && branchScope.length === 1 && branchScope[0] === '본사') scope = 'hq';
+    else if (branchScope) scope = 'branch';
+    else scope = 'all';
+
+    const unvisited = ['미방문', '방문안', '안간', '안가본', '아직방문'].some(k => tt.includes(k));
+    const byIssued = (tt.includes('발급') && tt.includes('많')) || tt.includes('발급수순') || tt.includes('발급많은순') || tt.includes('실적순');
+    const nearWord = ['근처', '주변', '가까운', '인근', '근방', '인접'].some(k => tt.includes(k));
+
+    let anchor = null, anchorKind = null, anchorName = null, area = null;
+    let branch = (branchScope && branchScope.length === 1) ? branchScope[0] : null;
+
+    const named = [];
+    for (const r of rows){
+      const nm = _cleanName(r.name);
+      if (nm.length >= 2 && t.includes(nm) && !mentioned.includes(nm)) named.push([nm, r]);
+      for (const al of (r.aliases || [])){
+        if (al && al.length >= 2 && t.includes(al) && !mentioned.includes(al)) named.push([al, r]);
+      }
+    }
+    if (named.length){
+      const longest = Math.max.apply(null, named.map(x => x[0].length));
+      const cand = named.filter(x => x[0].length === longest).map(x => x[1]);
+      cand.sort((a, b) => ((a.lat != null ? 0 : 1) - (b.lat != null ? 0 : 1)) || (activity(b) - activity(a)));
+      anchor = cand[0]; anchorKind = 'dealer'; anchorName = anchor.name;
+    }
+    if (anchor == null){
+      const matchedAreas = _matchAreas(tt, rows);
+      if (matchedAreas.length){
+        area = matchedAreas.reduce((best, x) => x.length > best.length ? x : best, matchedAreas[0]);
+        const grp = rows.filter(r => matchedAreas.includes(r.area || ''));
+        const c = _centroid(grp);
+        anchor = {id: null, name: area, lat: c[0], lon: c[1], addr: area};
+        anchorKind = 'area'; anchorName = area;
+      }
+    }
+    if (anchor == null){
+      const branchNames = new Set(rows.map(r => r.branch || '').concat(KNOWN_BRANCHES));
+      const bizs = [];
+      for (const r of rows){
+        const bz = (r.biz || '').trim();
+        if (bz.length >= 2 && !branchNames.has(bz) && t.includes(bz)) bizs.push([bz, r]);
+      }
+      if (bizs.length){
+        const longest = Math.max.apply(null, bizs.map(x => x[0].length));
+        const cand = bizs.filter(x => x[0].length === longest).map(x => x[1]);
+        cand.sort((a, b) => ((a.lat != null ? 0 : 1) - (b.lat != null ? 0 : 1)) || (activity(b) - activity(a)));
+        anchor = cand[0]; anchorKind = 'dealer'; anchorName = anchor.name;
+      }
+    }
+    if (anchor == null && branchScope){
+      const grp = scopeRows.filter(r => r.lat != null && r.lon != null);
+      const c = _centroid(grp);
+      anchor = {id: null, name: branchLabel, lat: c[0], lon: c[1], addr: branchLabel};
+      anchorKind = 'branch'; anchorName = branchLabel;
+    }
+    const anchorHas = !!(anchor && anchor.lat != null && anchor.lon != null);
+    const anchorDealer = (anchorKind === 'dealer' && anchor && anchor.id) ? anchor : null;
+    if (anchorDealer){
+      const ab = anchorDealer.branch || '';
+      const inScope = branchScope == null || branchScope.includes(ab);
+      if (!inScope && !mentioned.length && ab && ab !== '미분류'){
+        branchScope = [ab];
+        scopeRows = rows.filter(r => (r.branch || '') === ab);
+        branchLabel = ab; branchCount = scopeRows.length; branch = ab;
+        scope = ab === '본사' ? 'hq' : 'branch';
+      }
+    }
+    let cands = scopeRows.slice();
+    if (unvisited) cands = cands.filter(r => !visited.has(r.id));
+    if (anchorDealer) cands = cands.filter(r => r.id !== anchorDealer.id);
+    cands = cands.filter(r => r.lat != null && r.lon != null);
+    for (const r of cands) r._dist = anchorHas ? _km(anchor, r) : null;
+
+    const includeAnchor = !!anchorDealer;
+    const otherCount = Math.max(0, count - (includeAnchor ? 1 : 0));
+    let pool, sortMode;
+    if (byIssued){
+      pool = cands.slice();
+      if (anchorHas){
+        const nearPool = pool.filter(r => (r._dist || 0) <= 30);
+        if (nearPool.length >= otherCount) pool = nearPool;
+        pool.sort((a, b) => (activity(b) - activity(a)) || ((a._dist == null ? 9999 : a._dist) - (b._dist == null ? 9999 : b._dist)));
+      } else {
+        pool.sort((a, b) => (activity(b) - activity(a)) || ((a.name || '') < (b.name || '') ? -1 : (a.name || '') > (b.name || '') ? 1 : 0));
+      }
+      sortMode = 'issued';
+    } else {
+      pool = cands.slice();
+      if (anchorHas){
+        pool.sort((a, b) => ((a._dist == null ? 9999 : a._dist) - (b._dist == null ? 9999 : b._dist)) || (activity(b) - activity(a)));
+      } else {
+        pool.sort((a, b) => (activity(b) - activity(a)) || ((a.name || '') < (b.name || '') ? -1 : (a.name || '') > (b.name || '') ? 1 : 0));
+      }
+      sortMode = anchorHas ? 'distance' : 'issued';
+    }
+    let chosen = includeAnchor ? pool.slice(0, otherCount) : pool.slice(0, count);
+    if (includeAnchor){ anchorDealer._dist = anchorHas ? 0.0 : null; chosen = [anchorDealer].concat(chosen); }
+
+    const places = META.places || {};
+    const hq = places.hq || {name: '블라스크 본사'};
+    const home = places.home || {name: '고덕자이'};
+    const ordered = chosen.length ? _optimizeOrder(hq, chosen, home) : [];
+    let prev = hq;
+    const stops = [];
+    let totalKm = 0.0, totalMin = 0;
+    ordered.forEach((r, idx) => {
+      const leg = _km(prev, r), legMin = _minutes(leg);
+      if (leg != null){ totalKm += leg; totalMin += legMin || 0; }
+      stops.push(_brief(r, {seq: idx + 1,
+        distAnchor: r._dist != null ? Math.round(r._dist * 10) / 10 : null,
+        legKm: leg != null ? Math.round(leg * 10) / 10 : null, legMin: legMin}));
+      prev = r;
+    });
+    const back = ordered.length ? _km(prev, home) : null;
+    const backMin = _minutes(back);
+    if (back != null){ totalKm += back; totalMin += backMin || 0; }
+
+    const parsed = {
+      count: count, scope: scope, unvisited: unvisited, sort: sortMode, byIssued: byIssued, near: nearWord,
+      anchorKind: anchorKind, anchorName: anchorName, area: area, branch: branch,
+      branchScope: branchScope || [], branchLabel: branchLabel, branchCount: branchCount,
+      matched: pool.length, anchorIncluded: includeAnchor, mode: 'new'
+    };
+    return {
+      ok: true, mode: 'new', query: t, parsed: parsed,
+      basis: {branches: branchScope || [], label: branchLabel, count: branchCount},
+      anchor: anchor ? {id: anchor.id == null ? null : anchor.id, name: anchorName || '', addr: anchor.addr || '',
+        lat: anchor.lat == null ? null : anchor.lat, lon: anchor.lon == null ? null : anchor.lon, kind: anchorKind} : null,
+      start: {name: hq.name, addr: hq.addr, lat: hq.lat, lon: hq.lon},
+      end: {name: home.name, addr: home.addr, lat: home.lat, lon: home.lon},
+      stops: stops, route: stops.map(x => x.id),
+      totalKm: Math.round(totalKm * 10) / 10, totalMin: totalMin,
+      backKm: back != null ? Math.round(back * 10) / 10 : null, backMin: backMin,
+      message: stops.length ? '' : '조건에 맞는 대리점을 찾지 못했습니다. 기준 대리점·지역이나 조건을 바꿔 보세요.'
+    };
+  }
+  const APPEND_WORDS = ["추가", "넣어", "넣고", "포함", "끼워", "끼고", "합쳐", "더해", "더넣"];
+  const NEW_ROUTE_WORDS = ["다른동선", "새동선", "새로운동선", "처음부터", "리셋", "초기화", "다시짜", "새로짜"];
+  function _wantsAppend(tt){
+    if (NEW_ROUTE_WORDS.some(w => tt.includes(w))) return false;
+    if (APPEND_WORDS.some(w => tt.includes(w))) return true;
+    if (tt.includes('더')){
+      if (['기준', '짜', '개대리점', '개동선'].some(k => tt.includes(k))) return false;
+      return true;
+    }
+    return false;
+  }
+  function _normRouteIds(v){
+    const out = [];
+    if (Array.isArray(v)){
+      for (let x of v){
+        if (x && typeof x === 'object') x = x.id;
+        if (typeof x === 'string' && x.trim()){
+          const s = x.trim();
+          if (!out.includes(s)) out.push(s);
+        }
+      }
+    }
+    return out;
+  }
+  function _inText(tok, text, compact){
+    if (!tok || tok.length < 2) return false;
+    return text.includes(tok) || compact.includes(tok.replace(/ /g, ''));
+  }
+  function _matchNamedIn(text, pool, compact){
+    compact = compact == null ? text.replace(/ /g, '') : compact;
+    const named = [];
+    for (const r of pool){
+      const nm = _cleanName(r.name);
+      if (!KNOWN_BRANCHES.includes(nm) && _inText(nm, text, compact)) named.push([nm, r]);
+      for (let al of (r.aliases || [])){
+        al = _cleanName(al);
+        if (!KNOWN_BRANCHES.includes(al) && _inText(al, text, compact)) named.push([al, r]);
+      }
+    }
+    if (!named.length) return null;
+    const longest = Math.max.apply(null, named.map(x => x[0].length));
+    const cand = named.filter(x => x[0].length === longest).map(x => x[1]);
+    cand.sort((a, b) => ((a.lat != null ? 0 : 1) - (b.lat != null ? 0 : 1)) || (activity(b) - activity(a)));
+    return cand[0];
+  }
+  function _matchBizIn(text, pool, compact){
+    compact = compact == null ? text.replace(/ /g, '') : compact;
+    const branchNames = new Set(pool.map(r => r.branch || '').concat(KNOWN_BRANCHES));
+    const bizs = [];
+    for (const r of pool){
+      const bz = (r.biz || '').trim();
+      if (bz.length >= 2 && !branchNames.has(bz) && _inText(bz, text, compact)) bizs.push([bz, r]);
+    }
+    if (!bizs.length) return null;
+    const longest = Math.max.apply(null, bizs.map(x => x[0].length));
+    const cand = bizs.filter(x => x[0].length === longest).map(x => x[1]);
+    cand.sort((a, b) => ((a.lat != null ? 0 : 1) - (b.lat != null ? 0 : 1)) || (activity(b) - activity(a)));
+    return cand[0];
+  }
+  function _findNamedDealer(text, rows){
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    const tt = t.replace(/ /g, '');
+    const namedBranches = KNOWN_BRANCHES.filter(b => tt.includes(b));
+    const pools = [];
+    if (namedBranches.length) pools.push(rows.filter(r => namedBranches.includes(r.branch || '')));
+    pools.push(rows.filter(r => r.branch === '본사'));
+    pools.push(rows);
+    for (const pool of pools){
+      if (!pool.length) continue;
+      const hit = _matchNamedIn(t, pool, tt) || _matchBizIn(t, pool, tt);
+      if (hit != null) return hit;
+    }
+    return null;
+  }
+  function _aiAppend(text, rows, currentIds, visited){
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    const byId = new Map(rows.map(r => [r.id, r]));
+    const base = [], seen = new Set();
+    for (const cid of _normRouteIds(currentIds)){
+      const r = byId.get(cid) || findDealer(cid);
+      if (r && !seen.has(r.id)){ seen.add(r.id); base.push(r); }
+    }
+    const places = META.places || {};
+    const hq = places.hq || {name: '블라스크 본사'};
+    const home = places.home || {name: '고덕자이'};
+    const startOut = {name: hq.name, addr: hq.addr, lat: hq.lat, lon: hq.lon};
+    const endOut = {name: home.name, addr: home.addr, lat: home.lat, lon: home.lon};
+    function plain(orderRows, msg, added, already){
+      let prev = hq;
+      const stops = [];
+      let kmSum = 0.0, minSum = 0;
+      orderRows.forEach((r, idx) => {
+        const leg = _km(prev, r), legMin = _minutes(leg);
+        if (leg != null){ kmSum += leg; minSum += legMin || 0; }
+        stops.push(_brief(r, {seq: idx + 1, legKm: leg != null ? Math.round(leg * 10) / 10 : null, legMin: legMin,
+          isNew: false, added: !!(added && r.id === added.id)}));
+        prev = r;
+      });
+      const back = orderRows.length ? _km(prev, home) : null;
+      const backMin = _minutes(back);
+      if (back != null){ kmSum += back; minSum += backMin || 0; }
+      return {
+        ok: true, mode: 'append', query: t,
+        parsed: {mode: 'append', count: stops.length, baseCount: base.length,
+          addedId: added ? added.id : null, addedName: added ? (added.name || null) : null,
+          alreadyIncluded: !!already, sort: 'kept'},
+        anchor: added ? {id: added.id, name: added.name || '', addr: added.addr || '',
+          lat: added.lat == null ? null : added.lat, lon: added.lon == null ? null : added.lon, kind: 'added'} : null,
+        added: added ? _brief(added, {isNew: false}) : null,
+        start: startOut, end: endOut, stops: stops, route: stops.map(x => x.id),
+        totalKm: Math.round(kmSum * 10) / 10, totalMin: minSum,
+        backKm: back != null ? Math.round(back * 10) / 10 : null, backMin: backMin, message: msg
+      };
+    }
+    if (!base.length){
+      return {ok: true, mode: 'append', query: t,
+        parsed: {mode: 'append', count: 0, baseCount: 0, addedId: null, addedName: null, alreadyIncluded: false},
+        anchor: null, added: null, start: startOut, end: endOut,
+        stops: [], route: [], totalKm: 0, totalMin: 0, backKm: null, backMin: null,
+        message: '유지할 기존 동선이 없습니다. 먼저 동선을 짜거나 동선 탭에 담아 주세요.'};
+    }
+    const target = _findNamedDealer(t, rows);
+    if (target == null){
+      return plain(base, '동선에 추가할 대리점을 찾지 못했습니다. 추가할 대리점명을 함께 적어 주세요. '
+        + '(예: "카보드 원종 2호점 추가") 기존 동선 ' + base.length + '곳은 그대로입니다.');
+    }
+    const already = seen.has(target.id);
+    if (already){
+      return plain(base, (target.name || target.id) + '은(는) 이미 동선에 있습니다. 기존 동선 ' + base.length + '곳을 그대로 유지했습니다.', target, true);
+    }
+    let bestPos = base.length, bestKm = null;
+    for (let pos = 0; pos <= base.length; pos++){
+      const cand = base.slice(0, pos).concat([target], base.slice(pos));
+      const kmv = _pathKm(hq, cand, home);
+      if (bestKm == null || kmv < bestKm - 1e-9){ bestKm = kmv; bestPos = pos; }
+    }
+    const ordered = base.slice(0, bestPos).concat([target], base.slice(bestPos));
+    let prev = hq;
+    const stops = [];
+    let totalKm = 0.0, totalMin = 0;
+    ordered.forEach((r, idx) => {
+      const leg = _km(prev, r), legMin = _minutes(leg);
+      if (leg != null){ totalKm += leg; totalMin += legMin || 0; }
+      stops.push(_brief(r, {seq: idx + 1, legKm: leg != null ? Math.round(leg * 10) / 10 : null, legMin: legMin,
+        isNew: !!(r.id === target.id && !already), added: r.id === target.id}));
+      prev = r;
+    });
+    const back = ordered.length ? _km(prev, home) : null;
+    const backMin = _minutes(back);
+    if (back != null){ totalKm += back; totalMin += backMin || 0; }
+    const parsed = {mode: 'append', count: ordered.length, baseCount: base.length,
+      addedId: target.id, addedName: target.name || target.id, alreadyIncluded: already,
+      sort: 'inserted', insertedAt: bestPos + 1};
+    return {ok: true, mode: 'append', query: t, parsed: parsed,
+      anchor: {id: target.id, name: target.name || '', addr: target.addr || '',
+        lat: target.lat == null ? null : target.lat, lon: target.lon == null ? null : target.lon, kind: 'added'},
+      added: _brief(target, {isNew: !already}), start: startOut, end: endOut,
+      stops: stops, route: stops.map(x => x.id),
+      totalKm: Math.round(totalKm * 10) / 10, totalMin: totalMin,
+      backKm: back != null ? Math.round(back * 10) / 10 : null, backMin: backMin, message: ''};
+  }
+  function clientAiRequest(payload){
+    let text = String(payload.text || '').trim();
+    if (!text) throw new Error('AI 요청사항을 입력해 주세요.');
+    text = text.slice(0, 500);
+    const rows = DEALERS;
+    const visited = new Set(readVisited());
+    const tt = text.replace(/ /g, '');
+    const curIds = _normRouteIds(payload.currentRoute);
+    if (_wantsAppend(tt) && curIds.length) return _aiAppend(text, rows, curIds, visited);
+    return aiPlan(text, rows, visited);
+  }
+  function clientLoad(){
+    const hq = hqIds(), vs = new Set(readVisited());
+    return {ok: true, total: META.total || DEALERS.length, places: META.places || {}, branches: BRANCHES,
+      days: DAYS, branchCounts: BR_COUNTS, visited: Array.from(vs).sort(), hqIds: hq,
+      hqTotal: hq.length, hqVisited: hq.filter(i => vs.has(i)).length,
+      cycle: currentCycleNo(), cycles: readCycles()};
+  }
+
+  /* ---------------- api (paths kept from the mini-app version) ---------------- */
+  async function api(path, opt){
+    const s2 = String(path);
+    const qi = s2.indexOf('?');
+    const p = qi >= 0 ? s2.slice(0, qi) : s2;
+    const params = new URLSearchParams(qi >= 0 ? s2.slice(qi + 1) : '');
+    let body = null;
+    if (opt && opt.body){
+      try { body = typeof opt.body === 'string' ? JSON.parse(opt.body) : opt.body; } catch (e) { body = {}; }
+    }
+    if (p === 'api/dealers') return clientDealers(params);
+    if (p === 'api/visits') return clientVisits(params);
+    if (p === 'api/visit') return clientVisit(body || {});
+    if (p === 'api/ai-request') return clientAiRequest(body || {});
+    if (p === 'api/comment') return clientComment(body || {});
+    if (p.startsWith('api/comment/') && p.endsWith('/delete')) return clientCommentDelete(decodeURIComponent(p.slice('api/comment/'.length, -'/delete'.length)));
+    if (p.startsWith('api/dealer/')) return clientDealer(decodeURIComponent(p.slice('api/dealer/'.length)));
+    if (p === 'api/load') return clientLoad();
+    throw new Error('알 수 없는 요청입니다: ' + p);
+  }
+
+  /* ---------------- route storage (per dealer key) ---------------- */
+  const RK = 'rt:';
+  const LIST = 'rt:__order';
+  function readOrder(){
+    try { const v = JSON.parse(localStorage.getItem(LIST) || '[]'); return Array.isArray(v) ? v : []; } catch(e){ return []; }
+  }
+  function writeOrder(ids){ try { localStorage.setItem(LIST, JSON.stringify(ids)); } catch(e){} }
+  function routeIds(){
+    const ids = readOrder().filter(id => localStorage.getItem(RK + id) != null);
+    try {
+      for (let i = 0; i < localStorage.length; i++){
+        const k = localStorage.key(i);
+        if (k && k.indexOf(RK) === 0 && k !== LIST){
+          const id = k.slice(RK.length);
+          if (ids.indexOf(id) < 0) ids.push(id);
+        }
+      }
+    } catch(e){}
+    return ids;
+  }
+  function inRoute(id){ return localStorage.getItem(RK + id) != null; }
+  function addRoute(d){
+    if (!d || !d.id || inRoute(d.id)) return false;
+    localStorage.setItem(RK + d.id, '1');
+    const ids = routeIds();
+    if (ids.indexOf(d.id) < 0) ids.push(d.id);
+    writeOrder(ids);
+    return true;
+  }
+  function removeRoute(id){
+    localStorage.removeItem(RK + id);
+    writeOrder(readOrder().filter(x => x !== id));
+  }
+  function clearRoute(){
+    routeIds().forEach(id => localStorage.removeItem(RK + id));
+    writeOrder([]);
+  }
+  function saveOrder(ids){ ids.forEach(id => localStorage.setItem(RK + id, '1')); writeOrder(ids); }
+
+  /* ---------------- render: dealer card ---------------- */
+  function navActs(d, small){
+    return navHTML(kakaoRouteFor(d), naverRouteFor(d));
+  }
+  /* 시공내역서 발급수 — 이번달/누적 × 블라스크 울트라/전문가용 제품 */
+  function salesBlock(d){
+    const s = d && d.sales;
+    if (!s) return '<div class="sales none">시공내역서 발급 기록 없음</div>';
+    const n = (v, cls) => {
+      v = Number(v || 0);
+      return '<span class="num ' + cls + (v ? '' : ' z') + '">' + fmt(v) + '<small>건</small></span>';
+    };
+    return ''
+      + '<div class="sales">'
+      +   '<div class="sales-cap">시공내역서 발급수</div>'
+      +   '<div class="sales-grid">'
+      +     '<span></span><span class="hd">이번달</span><span class="hd">누적</span>'
+      +     '<span class="rk ultra"><i></i>블라스크 울트라</span>'
+      +       n(s.mu, 'mo' + ((s.mu || 0) > 0 ? ' on' : '')) + n(s.cu, 'all')
+      +     '<span class="rk pro"><i></i>전문가용 제품</span>'
+      +       n(s.me, 'mo' + ((s.me || 0) > 0 ? ' on' : '')) + n(s.ce, 'all')
+      +   '</div>'
+      + '</div>';
+  }
+  /* 고도몰 아이디 — 대리점 코드 옆에 붙인다. 내역이 없으면 `고도몰 -` */
+  function godoTag(d){
+    const g = d && d.mallId;
+    return g
+      ? '<span class="gm" title="고도몰 아이디">고도몰 ' + esc(g) + '</span>'
+      : '<span class="gm none">고도몰 -</span>';
+  }
+  /* 시공내역서 발급수(블라스크 울트라 · 전문가용) 한 줄 — 이번달 / 누적 */
+  function issLine(d){
+    const s = d && d.sales;
+    if (!s) return '<div class="issq"><span class="cap">시공내역서</span><span class="none">발급 기록 없음</span></div>';
+    const n = v => '<b' + (Number(v || 0) ? '' : ' class="z"') + '>' + fmt(v) + '</b>';
+    return '<div class="issq">'
+      +   '<span class="cap">시공내역서</span>'
+      +   '<span class="u">울트라 <em>이번달</em> ' + n(s.mu) + ' <em>/ 누적</em> ' + n(s.cu) + '</span>'
+      +   '<span class="p">전문가용 <em>이번달</em> ' + n(s.me) + ' <em>/ 누적</em> ' + n(s.ce) + '</span>'
+      + '</div>';
+  }
+  function dealerCard(d){
+    const v = state.visited.has(d.id);
+    const on = inRoute(d.id);
+    const tel = d.phone ? '<a href="tel:' + esc(digits(d.phone)) + '">' + esc(d.phone) + '</a>' : '<span class="na">미확인</span>';
+    return ''
+    + '<article class="ticket' + (v ? ' visited' : '') + '" data-id="' + esc(d.id) + '">'
+    +   '<div class="ticket-top">'
+    +     '<span class="code">' + esc(d.id || '—') + '</span>'
+    +     '<span class="br' + (d.branch === '본사' ? ' hq' : '') + '">' + esc(d.branch || '지부 미확인') + '</span>'
+    +     (v ? '<span class="stamp">✓ 방문완료</span>' : '')
+    +   '</div>'
+    +   '<h3>' + esc(d.name || '이름 없음') + (d.area ? '<span class="area">' + esc(d.area) + '</span>' : '')
+    +     ((d.aliases && d.aliases.length) ? '<span class="area">구 ' + esc(d.aliases.join('·')) + ' 통합</span>' : '') + '</h3>'
+    +   salesBlock(d)
+    +   '<dl class="kv">'
+    +     '<dt>상호명</dt><dd>' + (d.biz ? esc(d.biz) : '<span class="na">미확인</span>') + '</dd>'
+    +     '<dt>대표명</dt><dd>' + (d.ceo ? esc(d.ceo) : '<span class="na">미확인</span>') + '</dd>'
+    +     '<dt>연락처</dt><dd class="link">' + tel + '</dd>'
+    +     '<dt>주소</dt><dd>' + (d.addr ? esc(d.addr) : '<span class="na">미확인</span>') + '</dd>'
+    +     '<dt>고도몰</dt><dd class="link mono">' + (d.mallId ? esc(d.mallId) : '<span class="na">미확인</span>') + '</dd>'
+    +   '</dl>'
+    +   '<div class="perf"></div>'
+    +   '<div class="ticket-acts">'
+    +     '<button type="button" class="act open-detail grow">상세·코멘트</button>'
+    +     (d.phone ? '<a class="act phone" href="tel:' + esc(digits(d.phone)) + '">전화</a>' : '')
+    +     '<button type="button" class="act visit' + (v ? ' on' : '') + '" data-visit="' + esc(d.id) + '">' + (v ? '방문확인 ✓' : '방문확인') + '</button>'
+    +     '<button type="button" class="act add' + (on ? ' on' : '') + '" data-add="' + esc(d.id) + '">' + (on ? '동선 담김' : '동선 담기') + '</button>'
+    +   '</div>'
+    +   '<div class="ticket-acts" style="padding-top:0">' + navActs(d) + '</div>'
+    + '</article>';
+  }
+
+  /* ---------------- dealer list ---------------- */
+  async function loadDealers(reset){
+    if (state.busy) return;
+    state.busy = true;
+    if (reset){ state.page = 1; state.items = []; }
+    const qs = new URLSearchParams({
+      branch: state.branch, q: state.q, sort: state.sort,
+      page: String(state.page), size: String(state.size)
+    });
+    if (state.visitFilter === 'done') qs.set('visited', '1');
+    else if (state.visitFilter === 'todo') qs.set('visited', '0');
+    try {
+      const j = await api('api/dealers?' + qs.toString());
+      state.total = j.total;
+      state.items = reset ? j.items : state.items.concat(j.items);
+      renderDealers(reset);
+    } catch (e){
+      toast('목록을 불러오지 못했습니다: ' + e.message);
+    } finally {
+      state.busy = false;
+    }
+  }
+  function renderDealers(){
+    const list = $('#dealerList');
+    if (!state.items.length){
+      list.innerHTML = '<div class="empty">조건에 맞는 대리점이 없습니다.<br>다른 지부를 고르거나 검색어를 지워 보세요.</div>';
+    } else {
+      list.innerHTML = state.items.map(dealerCard).join('');
+    }
+    $('#resultMeta').innerHTML = '검색 결과 <b>' + fmt(state.total) + '</b>곳'
+      + (state.branch !== '전체' ? ' · ' + esc(state.branch) : '')
+      + (state.q ? ' · “' + esc(state.q) + '”' : '');
+    $('#moreBtn').style.display = (state.items.length < state.total) ? 'block' : 'none';
+    $('#moreBtn').textContent = '더 보기 (' + fmt(state.items.length) + ' / ' + fmt(state.total) + ')';
+  }
+
+  /* ---------------- branch chips ---------------- */
+  function renderChips(){
+    const extra = Object.keys(BR_COUNTS).filter(n => n && n !== '본사' && !BRANCHES.some(b => b.name === n));
+    // 지부 필터 순서: 본사 → 나머지 지부 → 전체(마지막)
+    const names = ['본사'].concat(BRANCHES.map(b => b.name).filter(n => n && n !== '본사'))
+      .concat(extra).filter((n, i, a) => a.indexOf(n) === i).concat(['전체']);
+    const total = META.total || 0;
+    $('#branchChips').innerHTML = names.map(n => {
+      const cnt = n === '전체' ? total : (BR_COUNTS[n] || 0);
+      return '<button type="button" class="chip' + (state.branch === n ? ' on' : '') + '" data-branch="' + esc(n) + '">'
+        + esc(n) + '<span class="n">' + fmt(cnt) + '</span></button>';
+    }).join('');
+  }
+
+  /* ---------------- AI 요청사항 ---------------- */
+  function aiPromptHref(text){
+    text = (text == null ? (($('#aiText') && $('#aiText').value) || '') : text).trim();
+    return 'prompt:' + (text
+      ? '대리점 동선 관리 앱 AI 요청사항: "' + text + '" — 이 요청대로 동선을 다시 짜 줘.'
+      : '대리점 동선 관리 앱에서 대리점 동선 좀 짜 줘.');
+  }
+  function syncAiPrompt(){
+    const a = $('#aiPrompt');
+    if (a) a.setAttribute('href', aiPromptHref());
+  }
+  function aiStopHTML(s, i){
+    const nav = navHTML(kakaoRouteFor(s), naverRouteFor(s));
+    return '<li class="aistop">'
+      + '<span class="no">' + (i + 1) + '</span>'
+      + '<div class="body">'
+      +   '<div class="top"><b>' + esc(s.name || s.id) + '</b><span class="code">' + esc(s.id || '') + '</span>'
+      +     godoTag(s)
+      +     (s.branch ? '<span class="br' + (s.branch === '본사' ? ' hq' : '') + '">' + esc(s.branch) + '</span>' : '')
+      +     (s.isNew ? '<span class="newtag">+ 추가</span>' : '') + '</div>'
+      +   (s.addr ? '<div class="ad">' + esc(s.addr) + '</div>' : '')
+      +   '<div class="nums">'
+      +     (s.legKm != null ? '<span class="leg">이전 지점에서 <b>' + s.legKm + 'km</b>' + (s.legMin != null ? ' · 약 ' + s.legMin + '분' : '') + '</span>' : '<span class="leg">거리 미확인</span>')
+      +     (s.distAnchor != null ? '<span>기준점에서 <b>' + s.distAnchor + 'km</b></span>' : '')
+      +   '</div>'
+      +   issLine(s)
+      +   '<div class="links">' + nav + '</div>'
+      + '</div></li>';
+  }
+  /* 두 id 목록이 같은 순서·같은 구성인지 */
+  function sameIds(a, b){
+    a = a || []; b = b || [];
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  /* 새 AI 결과를 받을 때: 이전에 AI가 넣어 둔 동선이 그대로 남아 있으면 지운다.
+     사용자가 직접 담기/빼기/순서 변경으로 손댄 동선은 건드리지 않는다. */
+  function clearAiRouteIfUntouched(){
+    const applied = state.aiApplied || [];
+    if (!applied.length) return 0;
+    if (!sameIds(routeIds(), applied)){ state.aiApplied = null; return 0; }
+    clearRoute();
+    state.route = [];
+    state.presetTimes = {};
+    activePreset = -1;
+    saveRouteCount();
+    state.aiApplied = null;
+    return applied.length;
+  }
+  function aiResultHTML(j, opts){
+    opts = opts || {};
+    if (!j.stops || !j.stops.length){
+      return '<section class="aiout"><div class="empty-msg">' + esc(j.message || '조건에 맞는 대리점을 찾지 못했습니다.')
+        + '</div><div class="aiout-acts"><a class="ai-prompt" href="' + esc(aiPromptHref(j.query || '')) + '">피클에게 보내기</a></div></section>';
+    }
+    const p = j.parsed || {};
+    const isAppend = j.mode === 'append';
+    const cond = [];
+    if (isAppend){
+      cond.push('기존 동선 ' + fmt(p.baseCount != null ? p.baseCount : j.stops.length) + '곳 그대로');
+      if (p.addedName) cond.push((p.alreadyIncluded ? '이미 포함된 ' : '추가 ') + p.addedName);
+      cond.push('총 ' + j.stops.length + '곳 (1곳만 삽입)');
+    } else {
+      const bl = p.branchLabel || (p.scope === 'hq' ? '본사' : '전체');
+      cond.push('기준 지부: ' + bl + (p.branchCount != null ? ' (' + fmt(p.branchCount) + '곳)' : ''));
+      if (p.anchorName && p.anchorKind !== 'branch') cond.push('기준 ' + p.anchorName + (p.anchorKind === 'dealer' ? '' : '(지역)') + (p.anchorIncluded ? ' 포함' : ''));
+      if (p.unvisited) cond.push('미방문만');
+      cond.push(p.sort === 'issued' ? '시공내역서 발급 많은 순' : '기준점에서 가까운 순');
+      cond.push(p.count + '곳 요청');
+    }
+    const pathStops = j.stops.map(s => esc(s.name)).join(' → ');
+    const aiIds = (j.route && j.route.length) ? j.route : j.stops.map(s => s.id);
+    const curN = routeIds().length;
+    const appliedNow = sameIds(routeIds(), aiIds);
+    if (isAppend && !p.addedId){
+      return '<section class="aiout">'
+        + '<div class="aiout-hd"><div class="t"><b>AI 동선 · 기존 동선 유지</b><span class="cnt">' + j.stops.length + '곳</span>'
+        +   '<button type="button" class="x" id="aiClose" aria-label="AI 동선 결과 닫기">✕ 닫기</button></div>'
+        +   '<p class="cond">요청: “' + esc(j.query || '') + '”</p></div>'
+        + '<div class="empty-msg">' + esc(j.message || '추가할 대리점을 찾지 못했습니다.') + '</div>'
+        + '<ol class="aistops">' + j.stops.map(aiStopHTML).join('') + '</ol>'
+        + '<p class="ai-return">기존 동선 <b>' + j.stops.length + '곳</b>은 하나도 바뀌지 않았습니다.</p>'
+        + '<div class="aiout-acts"><a class="ai-prompt" href="' + esc(aiPromptHref(j.query || '')) + '">피클에게 보내기</a></div>'
+        + '</section>';
+    }
+    let applyLabel, applyNote = '';
+    if (isAppend){
+      applyLabel = appliedNow
+        ? '✓ 동선 탭에 적용됨 (' + aiIds.length + '곳)'
+        : '이 동선으로 적용 (기존 ' + fmt(p.baseCount != null ? p.baseCount : aiIds.length - 1) + '곳 유지 + 1곳 추가)';
+      if (appliedNow){
+        applyNote = '<p class="ai-return">✓ 동선 탭에 이 동선 <b>' + aiIds.length + '곳</b>이 그대로 들어가 있습니다.</p>';
+      } else if (p.alreadyIncluded){
+        applyNote = '<p class="ai-return"><b>' + esc(p.addedName || '') + '</b>은(는) 이미 동선에 있습니다. 기존 동선 <b>' + aiIds.length + '곳</b>을 그대로 두었습니다.</p>';
+      } else {
+        applyNote = '<p class="ai-return">기존 동선 <b>' + fmt(p.baseCount != null ? p.baseCount : aiIds.length - 1) + '곳</b>은 대리점도 순서도 그대로입니다. 추가한 <b>' + esc(p.addedName || '대리점') + '</b> 1곳만 이동거리가 가장 짧은 자리에 넣어 총 <b>' + aiIds.length + '곳</b>입니다. 적용해도 기존 동선은 바뀌지 않습니다.</p>';
+      }
+    } else {
+      applyLabel = appliedNow
+        ? '✓ 동선 탭에 적용됨 (' + aiIds.length + '곳)'
+        : (curN ? '새 동선으로 교체 적용 (기존 ' + fmt(curN) + '곳 삭제)' : '이 동선으로 바로 적용');
+      if (appliedNow){
+        applyNote = '<p class="ai-return">✓ 동선 탭에 이 동선 <b>' + aiIds.length + '곳</b>이 그대로 들어가 있습니다.</p>';
+      } else if (opts.cleared){
+        applyNote = '<p class="ai-return">이전 AI 동선 <b>' + fmt(opts.cleared) + '곳</b>은 지웠습니다. 아래 버튼을 누르면 이 동선 <b>' + aiIds.length + '곳</b>만 들어갑니다.</p>';
+      } else if (curN){
+        applyNote = '<p class="ai-return">동선 탭의 기존 <b>' + fmt(curN) + '곳</b>은 모두 지워지고, 이 동선 <b>' + aiIds.length + '곳</b>으로 교체됩니다.</p>';
+      }
+    }
+    return '<section class="aiout">'
+      + '<div class="aiout-hd">'
+      +   '<div class="t"><b>' + (isAppend ? (p.alreadyIncluded ? 'AI 동선 · 이미 포함' : 'AI 동선 · 1곳 추가') : 'AI 추천 동선') + '</b><span class="cnt">' + j.stops.length + '곳</span>'
+      +     '<span class="ainote">총 ' + j.totalKm + 'km' + (j.totalMin ? ' · 예상 약 ' + (Math.round(j.totalMin / 60 * 10) / 10) + '시간' : '') + '</span>'
+      +     '<button type="button" class="x" id="aiClose" aria-label="AI 동선 결과 닫기">✕ 닫기</button></div>'
+      +   '<p class="cond">조건 · ' + esc(cond.join(' · ')) + ' · 요청: “' + esc(j.query || '') + '”</p>'
+      +   '<div class="aiout-path"><span>출발 ' + esc((j.start && j.start.name) || '블라스크 본사') + '</span><span class="ar">→</span><span>' + pathStops + '</span><span class="ar">→</span><span>도착 ' + esc((j.end && j.end.name) || '고덕자이') + '</span></div>'
+      + '</div>'
+      + '<ol class="aistops">' + j.stops.map(aiStopHTML).join('') + '</ol>'
+      + applyNote
+      + '<div class="aiout-acts">'
+      +   '<button type="button" class="apply" id="aiApply">' + applyLabel + '</button>'
+      +   '<a class="ai-prompt" href="' + esc(aiPromptHref(j.query || '')) + '">피클에게 보내기</a>'
+      + '</div>'
+      + '</section>';
+  }
+  /* 지금 동선으로 쓸 id 목록: 동선 탭(state.route)이 비어 있으면 직전 AI 결과를 그대로 쓴다.
+     (5곳 AI 동선을 짜 놨는데 [적용]을 누르기 전에 "○○ 추가해줘"라고 입력해도
+      기존 AI 동선을 기준으로 추가되도록 currentRoute를 잃지 않게 한다.) */
+  function aiRouteIds(){
+    const a = state.ai || {};
+    if (a.route && a.route.length) return a.route.slice();
+    if (a.stops && a.stops.length){
+      return a.stops.map(s => s && s.id).filter(Boolean);
+    }
+    return [];
+  }
+  function currentRouteForAi(){
+    const ids = routeIds();
+    return ids.length ? ids : aiRouteIds();
+  }
+  async function runAi(){
+    if (state.aiBusy) return;
+    const input = $('#aiText');
+    const text = (input && input.value || '').trim();
+    if (!text){ toast('AI 요청사항을 입력해 주세요.'); return; }
+    state.aiBusy = true;
+    const btn = $('#aiRun');
+    btn.disabled = true; btn.textContent = '…';
+    /* 기준 동선은 이전 AI 결과를 지우기 전에 잡아 둔다 (동선 탭이 비어 있어도 직전 AI 동선을 기준으로 추가). */
+    const curIds = currentRouteForAi();
+    const prevAi = state.ai;
+    /* 새 요청: 이전 AI 결과는 버리고 결과 영역을 즉시 비운 뒤 로딩만 표시 */
+    state.ai = null;
+    $('#aiResult').innerHTML = '';
+    $('#aiResult').innerHTML = '<div class="aiout"><div class="empty-msg"><span class="spin"></span> 요청을 해석하는 중…</div></div>';
+    try {
+      const j = await api('api/ai-request', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({text: text, currentRoute: curIds})
+      });
+      const hasStops = !!(j.stops && j.stops.length);
+      /* mode 'new'(새 동선)일 때만 이전 AI 동선을 지운다. 'append'(기존 동선에 추가)면 기존 동선은 그대로 둔다. */
+      const cleared = (j.mode === 'append') ? 0 : (hasStops ? clearAiRouteIfUntouched() : 0);
+      state.ai = j;
+      $('#aiResult').innerHTML = aiResultHTML(j, {cleared: cleared});
+    } catch (e){
+      /* 실패해도 직전 AI 결과와 동선 탭은 그대로 둔다. */
+      const msg = '<div class="aiout"><div class="empty-msg">' + esc(e.message || '요청을 처리하지 못했습니다.') + '</div></div>';
+      if (prevAi){ state.ai = prevAi; $('#aiResult').innerHTML = msg + aiResultHTML(prevAi, {}); }
+      else $('#aiResult').innerHTML = msg;
+    } finally {
+      state.aiBusy = false;
+      btn.disabled = false; btn.textContent = '실행';
+    }
+  }
+  async function applyAiRoute(){
+    const ids = (state.ai && state.ai.route) || [];
+    if (!ids.length){ toast('담을 동선이 없습니다.'); return; }
+    const beforeN = routeIds().length;
+    const isAppend = !!(state.ai && state.ai.mode === 'append');
+    /* append 결과는 기존 동선을 포함하므로 지우지 않고 그대로 저장한다(기존 동선 100% 유지).
+       새 동선(new) 결과만 기존 동선을 완전히 지우고 교체한다. */
+    if (isAppend){
+      saveOrder(ids);
+    } else {
+      clearRoute();
+      state.route = [];
+      state.presetTimes = {};
+      activePreset = -1;
+      saveOrder(ids);
+    }
+    state.aiApplied = ids.slice();
+    saveRouteCount();
+    if (!sameIds(routeIds(), ids)){
+      toast('동선 저장에 실패했습니다. 다시 시도해 주세요.');
+      return;
+    }
+    toast(beforeN
+      ? (isAppend
+          ? '기존 ' + fmt(beforeN) + '곳은 그대로 두고 1곳을 추가해 총 ' + ids.length + '곳으로 적용했습니다.'
+          : '기존 동선 ' + beforeN + '곳을 지우고 새 동선 ' + ids.length + '곳으로 교체했습니다.')
+      : (isAppend
+          ? 'AI 동선 ' + ids.length + '곳을 동선 탭에 담았습니다.'
+          : 'AI 추천 동선 ' + ids.length + '곳을 동선 탭에 담았습니다.'));
+    if (state.ai) $('#aiResult').innerHTML = aiResultHTML(state.ai, {});
+    setTab('route');
+  }
+
+  /* ---------------- sheet ---------------- */
+  function openSheet(id){
+    state.sheetId = id;
+    state.pendingAudio = null;
+    $('#sheetInner').innerHTML = '<div class="empty" style="border:0">불러오는 중…</div>';
+    $('#sheet').classList.add('on');
+    $('#sheet').setAttribute('aria-hidden', 'false');
+    $('#backdrop').classList.add('on');
+    document.body.style.overflow = 'hidden';
+    loadSheet(id);
+  }
+  function closeSheet(){
+    $('#sheet').classList.remove('on');
+    $('#sheet').setAttribute('aria-hidden', 'true');
+    $('#backdrop').classList.remove('on');
+    document.body.style.overflow = '';
+    state.sheetId = null;
+    state.pendingAudio = null;
+  }
+  async function loadSheet(id){
+    let d;
+    try {
+      const j = await api('api/dealer/' + enc(id));
+      d = j.dealer;
+    } catch (e){
+      $('#sheetInner').innerHTML = '<div class="empty" style="border:0">대리점 정보를 불러오지 못했습니다.</div>';
+      return;
+    }
+    if (state.sheetId !== id) return;
+    state.sheetDealer = d;
+    d.visited = state.visited.has(id) ? 1 : d.visited;
+    const v = !!d.visited;
+    const on = inRoute(d.id);
+    const rows = [
+      ['상호명', d.biz ? esc(d.biz) : '<span class="na" style="color:var(--muted)">미확인</span>'],
+      ['대표명', d.ceo ? esc(d.ceo) : '<span class="na" style="color:var(--muted)">미확인</span>'],
+      ['연락처', d.phone ? '<a href="tel:' + esc(digits(d.phone)) + '" class="mono" style="color:var(--navy-2);text-decoration:none;font-weight:700">' + esc(d.phone) + '</a>' : '<span style="color:var(--muted)">미확인</span>'],
+      ['주소', d.addr ? esc(d.addr) : '<span style="color:var(--muted)">미확인</span>'],
+      ['지부', esc(d.branch || '미확인') + (d.area ? ' · ' + esc(d.area) : '')],
+      ['고도몰 아이디', d.mallId ? '<span class="mono">' + esc(d.mallId) + '</span>' : '<span style="color:var(--muted)">미확인</span>']
+    ];
+    if (d.note) rows.push(['비고', '<span class="note">' + esc(d.note) + '</span>']);
+    const map = (d.exact && d.lat && d.lon)
+      ? '<div class="mapbox"><iframe src="https://maps.google.com/maps?q=' + d.lat + ',' + d.lon + '&z=16&hl=ko&output=embed" title="' + esc(d.name) + ' 위치" loading="lazy"></iframe>'
+        + '<a class="maplink" href="' + esc(kakaoPlaceLink(d)) + '"' + EXT + '>카카오맵에서 크게 보기 →</a>'
+        + '<a class="maplink" href="' + esc(naverPlaceLink(d)) + '"' + EXT + '>네이버지도에서 보기 →</a></div>'
+      : '';
+
+    $('#sheetInner').innerHTML = ''
+      + '<h2>' + esc(d.name || '이름 없음') + '</h2>'
+      + '<div class="sub"><span class="code">' + esc(d.id || '—') + '</span>'
+      +   '<span class="br' + (d.branch === '본사' ? ' hq' : '') + '">' + esc(d.branch || '지부 미확인') + '</span>'
+      +   (v ? '<span class="stamp">✓ 방문완료</span>' : '') + '</div>'
+      + (v ? '<div class="vban">✓ 방문 완료한 대리점<small>다녀온 곳</small></div>' : '')
+      + salesBlock(d)
+      + map
+      + '<table class="tbl">' + rows.map(r => '<tr><th>' + r[0] + '</th><td>' + r[1] + '</td></tr>').join('') + '</table>'
+      + '<div class="sheet-acts">'
+      +   (d.phone ? '<a class="act phone" href="tel:' + esc(digits(d.phone)) + '">전화 걸기</a>' : '')
+      +   navAnchor('k', '카카오', kakaoRouteFor(d))
+      +   navAnchor('n', '네이버', naverRouteFor(d))
+      + '</div>'
+      + '<div class="sheet-acts">'
+      +   '<button type="button" class="act stampbtn' + (v ? ' on' : '') + '" data-stamp="' + esc(d.id) + '">' + (v ? '방문확인 ✓ 해제' : '방문확인') + '</button>'
+      +   '<button type="button" class="act add' + (on ? ' on' : '') + '" data-add="' + esc(d.id) + '">' + (on ? '동선에서 빼기' : '오늘 동선에 담기') + '</button>'
+      + '</div>'
+      + '<div class="sec-title">방문 코멘트</div>'
+      + '<div class="composer">'
+      +   '<textarea id="cText" placeholder="방문 내용을 적어 두세요. 키보드의 마이크 버튼으로 말해서 입력할 수도 있습니다."></textarea>'
+      +   '<div class="row">'
+      +     '<label class="act" style="cursor:pointer">🎙 녹음 파일 첨부'
+      +       '<input type="file" id="cAudio" accept="audio/*" capture="microphone" hidden>'
+      +     '</label>'
+      +     '<button type="button" class="act save" id="cSave">저장</button>'
+      +   '</div>'
+      +   '<div id="pendingBox"></div>'
+      + '</div>'
+      + '<div class="cmts" id="cmts">' + cmtList(d.comments || []) + '</div>'
+      + '<p class="hint">음성은 폰 녹음기(또는 음성 녹음 앱)로 녹음한 파일을 첨부하면 이 기기의 브라우저 저장소에 저장됩니다. 화면 안에서 바로 마이크 녹음은 지원되지 않습니다.</p>';
+
+    $('#cAudio').addEventListener('change', onPickAudio);
+    $('#cSave').addEventListener('click', () => saveComment(d.id));
+    hydrateAudio($('#sheetInner'));
+  }
+
+  function cmtList(list){
+    if (!list.length) return '<div class="empty" style="padding:18px">아직 코멘트가 없습니다.</div>';
+    return list.map(c => {
+      const when = c.created_at ? String(c.created_at).replace('T', ' ').slice(0, 16) : '';
+      return '<div class="cmt" data-cid="' + esc(c.id) + '">'
+        + '<div class="when"><span>' + esc(when) + '</span><button type="button" class="del-cmt" data-cid="' + esc(c.id) + '">삭제</button></div>'
+        + (c.body ? '<p>' + esc(c.body) + '</p>' : '')
+        + (c.mime ? '<audio controls preload="none" data-cid="' + esc(c.id) + '"></audio>' : '')
+        + '</div>';
+    }).join('');
+  }
+
+  function onPickAudio(e){
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    state.pendingAudio = f;
+    const url = URL.createObjectURL(f);
+    $('#pendingBox').innerHTML = '<div class="pending"><span>🎙 ' + esc(f.name || '녹음 파일') + ' · ' + (f.size/1024).toFixed(0) + 'KB</span>'
+      + '<audio controls src="' + url + '"></audio>'
+      + '<button type="button" id="pCancel" style="border:0;background:transparent;cursor:pointer;color:inherit;font-size:15px">×</button></div>';
+    $('#pCancel').addEventListener('click', () => {
+      state.pendingAudio = null; $('#pendingBox').innerHTML = ''; $('#cAudio').value = '';
+    });
+  }
+
+  async function saveComment(dealerId){
+    const text = ($('#cText') && $('#cText').value || '').trim();
+    const file = state.pendingAudio;
+    if (!text && !file){ toast('코멘트 내용을 입력하거나 녹음 파일을 첨부해 주세요.'); return; }
+    const btn = $('#cSave');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spin"></span> 저장 중';
+    try {
+      const j = await api('api/comment', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({id: dealerId, text: text || '음성 메모'})
+      });
+      const cid = j.comment.id;
+      let audioOk = true;
+      if (file){
+        try { await uploadAudio(cid, file); }
+        catch (err) { audioOk = false; toast('코멘트는 저장했지만 녹음 파일은 저장하지 못했습니다: ' + (err && err.message || err), 3200); }
+      }
+      state.pendingAudio = null;
+      if (audioOk) toast(file ? '코멘트와 음성을 저장했습니다.' : '코멘트를 저장했습니다.');
+      await loadSheet(dealerId);
+      if (state.tab === 'log') loadLog();
+    } catch (e){
+      toast('저장 실패: ' + e.message, 2600);
+      btn.disabled = false; btn.textContent = '저장';
+    }
+  }
+
+  async function uploadAudio(cid, file){
+    const buf = await file.arrayBuffer();
+    const blob = new Blob([buf], {type: file.type || 'audio/mp4'});
+    await idbPut(cid, blob);
+    const list = readComments();
+    const c = list.find(x => x.id === cid);
+    if (c){
+      c.mime = file.type || 'audio/mp4';
+      c.bytes = buf.byteLength;
+      writeComments(list);
+    }
+  }
+
+  /* ---------------- visit toggle ---------------- */
+  function hqVisitedCount(){
+    let n = 0;
+    state.visited.forEach(id => { if (state.hqIds.has(id)) n += 1; });
+    return n;
+  }
+  function renderHqProgress(){
+    const total = state.hqTotal || state.hqIds.size || 0;
+    const n = hqVisitedCount();
+    const el = $('#hqProgCount');
+    if (el) el.textContent = '본사 (' + fmt(n) + '/' + fmt(total) + ')';
+    const fill = $('#hqProgFill');
+    if (fill) fill.style.width = (total ? Math.round(n / total * 1000) / 10 : 0) + '%';
+    const cyc = $('#hqProgCycle');
+    if (cyc) cyc.textContent = (state.cycleNo || 1) + '회차';
+    const box = $('#hqProg');
+    if (box) box.classList.toggle('done', total > 0 && n >= total);
+  }
+  async function toggleVisit(id, force){
+    const on = state.visited.has(id);
+    const next = (force === true) ? true : !on;
+    try {
+      const j = await api('api/visit', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({id: id, visited: next ? 1 : 0})
+      });
+      if (Array.isArray(j.visitedIds)) state.visited = new Set(j.visitedIds);
+      else { if (next) state.visited.add(id); else state.visited.delete(id); }
+      if (j.hqIds) state.hqIds = new Set(j.hqIds);
+      if (j.hqTotal) state.hqTotal = j.hqTotal;
+      if (j.currentCycle) state.cycleNo = j.currentCycle;
+      $('#statVisited').textContent = fmt(state.visited.size);
+      const vfc = $('#vfDoneCount'); if (vfc) vfc.textContent = fmt(state.visited.size);
+      renderHqProgress();
+      refreshVisitedInList();
+      if (state.visitFilter !== 'all' || j.reset_triggered) loadDealers(true);
+      if (j.reset_triggered){
+        toast('🎉 본사 ' + (j.hqTotal || state.hqTotal) + '곳 방문을 모두 완료해 새 회차로 리셋되었습니다!', 4200);
+      } else {
+        toast(next ? '방문 확인했습니다.' : '방문 확인을 해제했습니다.');
+      }
+      if (state.sheetId === id) loadSheet(id);
+      return j;
+    } catch (e){
+      toast('저장 실패: ' + e.message);
+    }
+  }
+  function refreshVisitedInList(){
+    document.querySelectorAll('.ticket').forEach(card => {
+      const id = card.getAttribute('data-id');
+      const v = state.visited.has(id);
+      card.classList.toggle('visited', v);
+      const top = card.querySelector('.ticket-top');
+      const st = top && top.querySelector('.stamp');
+      if (v && !st){
+        const s = document.createElement('span'); s.className = 'stamp'; s.textContent = '✓ 방문완료';
+        top.appendChild(s);
+      } else if (!v && st){ st.remove(); }
+      const vb = card.querySelector('[data-visit]');
+      if (vb){ vb.classList.toggle('on', v); vb.textContent = v ? '방문확인 ✓' : '방문확인'; }
+    });
+  }
+
+  /* ---------------- route search (담기) ---------------- */
+  let rqTimer = null;
+  function routeRowHTML(d){
+    const on = inRoute(d.id);
+    return '<div class="rrow"><div class="txt"><b>' + esc(d.name || d.id) + '</b>'
+      + '<span>' + esc((d.branch || '지부 미확인') + ' · ' + (d.addr || '주소 미확인')) + '</span></div>'
+      + '<button type="button" class="act' + (on ? ' on' : '') + '" data-rtadd="' + esc(d.id) + '">' + (on ? '담김' : '＋ 담기') + '</button></div>';
+  }
+  async function searchRoute(q){
+    const box = $('#rResults');
+    if (!q){ box.innerHTML = ''; return; }
+    try {
+      const j = await api('api/dealers?q=' + enc(q) + '&size=6');
+      state.found = {};
+      j.items.forEach(d => state.found[d.id] = d);
+      box.innerHTML = j.items.length ? j.items.map(routeRowHTML).join('')
+        : '<div class="hint">‘' + esc(q) + '’ 검색 결과가 없습니다.</div>';
+    } catch (e){
+      box.innerHTML = '<div class="hint">검색에 실패했습니다.</div>';
+    }
+  }
+
+  /* ---------------- route tab ---------------- */
+  function saveRouteCount(){
+    const n = routeIds().length;
+    $('#statRoute').textContent = fmt(n);
+    const badge = $('#routeBadge');
+    badge.textContent = n;
+    badge.classList.toggle('hide', n === 0);
+    const nc = $('#routeNavCount');
+    if (nc) nc.innerHTML = '동선 <b>' + fmt(n) + '</b>곳';
+  }
+
+  async function resolveRoute(){
+    const ids = routeIds();
+    if (!ids.length){ state.route = []; return; }
+    try {
+      const j = await api('api/dealers?ids=' + enc(ids.join(',')) + '&size=60');
+      const by = {};
+      j.items.forEach(x => by[x.id] = x);
+      state.route = ids.filter(id => by[id]).map(id => by[id]);
+    } catch (e){
+      toast('동선을 불러오지 못했습니다.');
+      state.route = [];
+    }
+  }
+
+  function legRow(from, to, idx){
+    const d = km(from, to);
+    const mins = minutes(d);
+    const l = legLinks(from, to);
+    return ''
+      + '<li class="leg">'
+      +   '<div class="rail"><span class="dot">' + idx + '</span><span class="line"></span></div>'
+      +   '<div class="leg-body">'
+      +     (d != null ? '<div class="leg-meta">' + (state.presetTimes[to.id] ? '<span style="color:var(--amber);font-weight:700">추천 ' + esc(state.presetTimes[to.id]) + '</span>' : '') + '<span>약 ' + mins + '분</span><span class="hrs"></span><span>' + d.toFixed(1) + ' km</span></div>' : '<div class="leg-meta"><span>권역 좌표 없음</span><span class="hrs"></span></div>')
+      +     '<div class="leg-card">'
+      +       '<div class="top"><span class="nm">' + esc(to.name) + '</span>'
+      +         '<span class="code">' + esc(to.id) + '</span>'
+      +         godoTag(to)
+      +         '<span class="ctl">'
+      +           '<button type="button" data-up="' + esc(to.id) + '"' + (idx <= 1 ? ' disabled' : '') + '>↑</button>'
+      +           '<button type="button" data-down="' + esc(to.id) + '"' + (idx >= state.route.length ? ' disabled' : '') + '>↓</button>'
+      +           '<button type="button" data-del="' + esc(to.id) + '">×</button>'
+      +         '</span></div>'
+      +       '<div class="ad">' + esc(to.addr || '주소 미확인') + (to.phone ? ' · <span class="mono">' + esc(to.phone) + '</span>' : '') + '</div>'
+      +       issLine(to)
+      +       '<div class="acts">' + navAnchor('k', '카카오', l.k) + navAnchor('n', '네이버', l.n)
+      +         '<a class="act open-detail" href="#" data-open="' + esc(to.id) + '" style="margin-left:auto">상세</a></div>'
+      +     '</div>'
+      +   '</div>'
+      + '</li>';
+  }
+
+  function renderRoute(){
+    saveRouteCount();
+    const head = $('#routeHead');
+    head.innerHTML = ''
+      + '<div class="endpoint"><span class="pin start">출</span><div class="txt"><b>' + esc(HQ.name) + '</b><span>' + esc(HQ.addr) + '</span></div>'
+      +   '<div class="acts">' + navHTML(kakaoRouteFor({name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1}), naverRouteFor({name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1})) + '</div></div>'
+      + '<div class="endpoint"><span class="pin end">집</span><div class="txt"><b>' + esc(HOME.name) + '</b><span>' + esc(HOME.addr) + '</span></div>'
+      +   '<div class="acts">' + navHTML(kakaoRouteFor({name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1}), naverRouteFor({name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1})) + '</div></div>';
+
+    $('#presets').innerHTML = DAYS.map((d, i) => {
+      return '<button type="button" class="chip day' + (i === activePreset ? ' on' : '') + '" data-day="' + i + '">' + esc(d.day) + '<span class="n">' + d.stops.length + '곳</span></button>';
+    }).join('') || '<span class="hint">추천 동선 프리셋을 불러오지 못했습니다.</span>';
+
+    const bar = $('#routeBar');
+    if (state.route.length){
+      const full = fullRouteLinks();
+      bar.innerHTML = ''
+        + '<button type="button" class="act" id="btnOpt">최적 순서로 정렬</button>'
+        + (full && full.k ? '<a class="act k" id="btnFullK" href="' + esc(full.k.web) + '" data-scheme="' + esc(full.k.scheme || '') + '">전체 카카오</a>' : '')
+        + (full && full.n ? '<a class="act n" id="btnFullN" href="' + esc(full.n.web) + '" data-scheme="' + esc(full.n.scheme || '') + '">전체 네이버</a>' : '')
+        + '<button type="button" class="act" id="btnClear">비우기</button>';
+      bar.style.display = 'flex';
+    } else {
+      bar.innerHTML = '<button type="button" class="act" id="btnGoList">대리점에서 담기</button>';
+      bar.style.display = 'flex';
+    }
+
+    const legs = $('#legs');
+    const empty = $('#routeEmpty');
+    if (!state.route.length){
+      legs.innerHTML = '';
+      empty.hidden = false;
+      empty.innerHTML = '아직 담은 대리점이 없습니다.<br>위 검색창에서 대리점을 찾아 <b>담기</b>를 누르면<br>회사 → 대리점들 → 집 순서로 동선을 잡아 드립니다.';
+      $('#routeTotal').hidden = true;
+      return;
+    }
+    empty.hidden = true;
+
+    let totalKm = 0, totalMin = 0, prev = HQ;
+    const html = [];
+    state.route.forEach((d, i) => {
+      html.push(legRow(prev, d, i + 1));
+      const k = km(prev, d); if (k != null){ totalKm += k; totalMin += minutes(k); }
+      prev = d;
+    });
+    const back = km(prev, HOME); if (back != null){ totalKm += back; totalMin += minutes(back); }
+    html.push('<li class="leg"><div class="rail"><span class="dot" style="background:var(--done);border-color:var(--done);color:#fff">집</span></div>'
+      + '<div class="leg-body"><div class="leg-meta"><span>' + (back != null ? '약 ' + minutes(back) + '분 · ' + back.toFixed(1) + ' km' : '권역 좌표 없음') + '</span><span class="hrs"></span></div>'
+      + '<div class="leg-card" style="border-style:dashed"><div class="top"><span class="nm">' + esc(HOME.name) + '</span><span class="code">도착</span></div>'
+      + '<div class="ad">' + esc(HOME.addr) + '</div></div></div></li>');
+    legs.innerHTML = html.join('');
+
+    const strip = $('#routeTotal');
+    strip.hidden = false;
+    strip.innerHTML = '<span>' + state.route.length + '곳 방문 · 직선 합계 <b>' + totalKm.toFixed(1) + ' km</b></span>'
+      + '<span>예상 소요 <b>약 ' + Math.round(totalMin / 60 * 10) / 10 + '시간</b> (권역 기준)</span>';
+  }
+
+  function optimizeRoute(){
+    if (state.route.length < 2){ toast('두 곳 이상 담아야 정렬할 수 있습니다.'); return; }
+    const rest = state.route.slice();
+    const ordered = [];
+    let cur = {lat:HQ.lat, lon:HQ.lon};
+    while (rest.length){
+      let bi = 0, bd = Infinity;
+      rest.forEach((d, i) => {
+        const k = km(cur, d);
+        const score = (k == null) ? 9999 : k;
+        if (score < bd){ bd = score; bi = i; }
+      });
+      const [picked] = rest.splice(bi, 1);
+      ordered.push(picked);
+      if (picked.lat) cur = {lat:picked.lat, lon:picked.lon};
+    }
+    state.route = ordered;
+    saveOrder(ordered.map(d => d.id));
+    renderRoute();
+    toast('출발지에서 가까운 순서로 정렬했습니다.');
+  }
+
+  function fullRouteLinks(){
+    const stops = state.route;
+    if (!stops.length || !stops.every(d => d.lat && d.lon && d.exact)) return null;
+    const pts = [{name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1}]
+      .concat(stops.map(d => ({name:d.name, lat:d.lat, lon:d.lon, exact: d.exact ? 1 : 0})))
+      .concat([{name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1}]);
+    /* 앱 스킴은 경유지 최대 5곳까지 (출발 본사 + 경유지 + 도착 고덕자이) */
+    const within = stops.length <= 5;
+    const k = within ? kakaoRouteChain(pts) : null;
+    let n = within ? naverRouteChain(pts) : null;
+    if (!n){
+      const first = pts[0], last = pts[pts.length - 1];
+      n = {scheme: '', web: 'https://m.map.naver.com/route.nhn?menu=route'
+        + '&sname=' + enc(first.name || '출발지') + '&sx=' + first.lon + '&sy=' + first.lat
+        + '&ename=' + enc(last.name || '도착지') + '&ex=' + last.lon + '&ey=' + last.lat
+        + '&pathType=0&showMap=true'};
+    }
+    return {k: k, n: n};
+  }
+
+  async function loadPreset(i){
+    const day = DAYS[i];
+    if (!day) return;
+    clearRoute();
+    day.stops.forEach(s => localStorage.setItem(RK + s.id, '1'));
+    writeOrder(day.stops.map(s => s.id));
+    state.presetTimes = {};
+    day.stops.forEach(s => { if (s.t) state.presetTimes[s.id] = s.t; });
+    await resolveRoute();
+    tintActivePreset(i);
+    renderRoute();
+    toast(day.day + ' · ' + day.stops.length + '곳을 담았습니다.');
+  }
+  function tintActivePreset(i){
+    activePreset = i;
+    document.querySelectorAll('#presets .chip').forEach((c, n) => c.classList.toggle('on', n === i));
+  }
+
+  /* ---------------- branches tab ---------------- */
+  function renderBranches(){
+    const list = BRANCHES.length ? BRANCHES : [];
+    $('#branchList').innerHTML = list.map(b => {
+      const p = {name: b.name, addr: b.addr, lat: b.lat, lon: b.lon, exact: 1};
+      return '<div class="branch-card">'
+        + '<div class="bh"><b>' + esc(b.name === '본사' ? '본사 · 블라스크' : b.name) + '</b>'
+        +   '<span class="cnt">대리점 ' + fmt(b.count || 0) + '곳</span></div>'
+        + '<p class="addr">' + esc(b.addr) + '</p>'
+        + (b.phone ? '<p class="addr"><a class="tel" href="tel:' + esc(digits(b.phone)) + '">' + esc(b.phone) + '</a></p>' : '')
+        + '<div class="acts">'
+        +   navAnchor('k', '카카오', kakaoRouteFor(p))
+        +   navAnchor('n', '네이버', naverRouteFor(p))
+        +   '<button type="button" class="act" data-branch-jump="' + esc(b.name) + '" style="margin-left:auto">대리점 보기</button>'
+        + '</div></div>';
+    }).join('') || '<div class="empty">지부 정보가 없습니다.</div>';
+  }
+
+  /* ---------------- log tab ---------------- */
+  function renderLogChips(){
+    $('#logChips').innerHTML = '<button type="button" class="chip' + (state.logFilter === 'all' ? ' on' : '') + '" data-log="all">전체 기록</button>'
+      + '<button type="button" class="chip' + (state.logFilter === 'today' ? ' on' : '') + '" data-log="today">오늘</button>'
+      + '<button type="button" class="chip' + (state.logFilter === 'visited' ? ' on' : '') + '" data-log="visited">방문 완료 목록</button>';
+  }
+  async function loadLog(){
+    renderLogChips();
+    const box = $('#logList');
+    box.innerHTML = '<div class="empty">불러오는 중…</div>';
+    try {
+      if (state.logFilter === 'visited'){
+        const j = await api('api/dealers?visited=1&size=60&sort=sales');
+        box.innerHTML = j.items.length
+          ? j.items.map(d => '<div class="log-item"><div class="lh"><b>' + esc(d.name) + '</b>'
+              + '<span class="code">' + esc(d.id) + '</span><span class="when">' + esc(d.branch || '') + '</span></div>'
+              + '<div class="acts"><a class="act phone" href="tel:' + esc(digits(d.phone)) + '">전화</a>'
+              + '<button type="button" class="act open-detail" data-open="' + esc(d.id) + '">상세·코멘트</button></div></div>').join('')
+          : '<div class="empty">방문 완료로 표시한 대리점이 없습니다.</div>';
+        return;
+      }
+      const j = await api('api/visits?limit=120');
+      state.visited = new Set(j.visited || []);
+      $('#statVisited').textContent = fmt(state.visited.size);
+      const items = state.logFilter === 'today'
+        ? j.items.filter(x => (x.created_at || '').slice(0, 10) === j.today)
+        : j.items;
+      box.innerHTML = items.length ? items.map(x => {
+        const when = String(x.created_at || '').replace('T', ' ').slice(0, 16);
+        return '<div class="log-item"><div class="lh"><b>' + esc(x.dealerName) + '</b>'
+          + '<span class="code">' + esc(x.dealerId) + '</span>'
+          + '<span class="when">' + esc(when) + '</span></div>'
+          + '<p>' + esc(x.body) + '</p>'
+          + (x.mime ? '<audio controls preload="none" data-cid="' + esc(x.id) + '"></audio>' : '')
+          + '<div class="acts"><button type="button" class="act open-detail" data-open="' + esc(x.dealerId) + '">대리점 열기</button></div></div>';
+      }).join('') : '<div class="empty">아직 방문 코멘트가 없습니다.<br>대리점 상세에서 코멘트를 남겨 보세요.</div>';
+      hydrateAudio(box);
+    } catch (e){
+      box.innerHTML = '<div class="empty">기록을 불러오지 못했습니다.</div>';
+    }
+  }
+
+  /* ---------------- backup (JSON 내보내기 / 불러오기) ---------------- */
+  function exportBackup(){
+    const out = {
+      app: 'dealer-navi', version: 1, exportedAt: nowISO(),
+      visits: readVisited(),
+      cycles: readCycles(),
+      comments: readComments(),
+      route: routeIds(),
+      order: readOrder()
+    };
+    const blob = new Blob([JSON.stringify(out, null, 2)], {type: 'application/json'});
+    const d = new Date(), pad = n => String(n).padStart(2, '0');
+    const name = 'dealer-navi-backup-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.json';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('백업 파일을 내보냈습니다. (' + name + ')');
+  }
+  async function importBackup(file){
+    let j;
+    try { j = JSON.parse(await file.text()); }
+    catch (e){ toast('백업 파일을 읽지 못했습니다. JSON 파일이 맞는지 확인해 주세요.', 2800); return; }
+    if (!j || typeof j !== 'object' || !['visits', 'cycles', 'comments', 'route', 'order'].some(k => k in j)){
+      toast('대리점 내비 백업 파일이 아닙니다.', 2800); return;
+    }
+    if (!confirm('이 기기의 방문 확인·코멘트·동선을 백업 파일 내용으로 바꿉니다. 계속할까요?')) return;
+    if (Array.isArray(j.visits)) writeVisited(j.visits.filter(x => typeof x === 'string'));
+    if (Array.isArray(j.cycles)) lsSet(LS_CYCLES, j.cycles);
+    if (Array.isArray(j.comments)) writeComments(j.comments.filter(c => c && c.id && c.dealerId));
+    const ids = Array.isArray(j.route) ? j.route.filter(x => typeof x === 'string')
+      : (Array.isArray(j.order) ? j.order.filter(x => typeof x === 'string') : null);
+    if (ids){ clearRoute(); saveOrder(ids); }
+    state.presetTimes = {}; activePreset = -1;
+    syncStore();
+    $('#statVisited').textContent = fmt(state.visited.size);
+    const vfc = $('#vfDoneCount'); if (vfc) vfc.textContent = fmt(state.visited.size);
+    renderHqProgress();
+    saveRouteCount();
+    loadDealers(true);
+    if (state.tab === 'log') loadLog();
+    if (state.sheetId) loadSheet(state.sheetId);
+    toast('백업을 불러왔습니다. (방문 ' + fmt(state.visited.size) + '곳 · 동선 ' + fmt(routeIds().length) + '곳)');
+  }
+
+  /* ---------------- tabs ---------------- */
+  function setTab(tab){
+    if (tab !== state.tab) state.prevTab = state.tab;
+    state.tab = tab;
+    document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.getAttribute('data-tab') === tab));
+    $('#pane-dealers').hidden = tab !== 'dealers';
+    $('#pane-route').hidden = tab !== 'route';
+    $('#pane-branches').hidden = tab !== 'branches';
+    $('#pane-log').hidden = tab !== 'log';
+    if (tab === 'route'){ resolveRoute().then(renderRoute); }
+    if (tab === 'log'){ loadLog(); }
+    window.scrollTo({top:0, behavior:'instant'});
+  }
+
+  /* ---------------- events ---------------- */
+  document.querySelectorAll('.tabbar button').forEach(b => {
+    b.addEventListener('click', () => setTab(b.getAttribute('data-tab')));
+  });
+
+  let qTimer;
+  $('#q').addEventListener('input', e => {
+    const v = e.target.value;
+    $('#searchbar').classList.toggle('has-q', !!v);
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => { state.q = v.trim(); loadDealers(true); }, 260);
+  });
+  $('#qClear').addEventListener('click', () => {
+    $('#q').value = ''; state.q = ''; $('#searchbar').classList.remove('has-q'); loadDealers(true);
+  });
+  $('#sortSel').addEventListener('change', e => { state.sort = e.target.value; loadDealers(true); });
+  $('#aiRun').addEventListener('click', runAi);
+  $('#aiText').addEventListener('input', syncAiPrompt);
+  $('#aiText').addEventListener('keydown', e => {
+    if (e.key === 'Enter'){ e.preventDefault(); runAi(); }
+  });
+  $('#aiResult').addEventListener('click', e => {
+    if (e.target.closest('#aiApply')) applyAiRoute();
+    if (e.target.closest('#aiClose')){ state.ai = null; $('#aiResult').innerHTML = ''; }
+  });
+  $('#moreBtn').addEventListener('click', () => { state.page += 1; loadDealers(false); });
+
+  $('#visitFilter').addEventListener('click', e => {
+    const b = e.target.closest('[data-vf]');
+    if (!b) return;
+    state.visitFilter = b.getAttribute('data-vf');
+    document.querySelectorAll('#visitFilter .vf').forEach(x => x.classList.toggle('on', x === b));
+    loadDealers(true);
+  });
+
+  $('#branchChips').addEventListener('click', e => {
+    const b = e.target.closest('[data-branch]');
+    if (!b) return;
+    state.branch = b.getAttribute('data-branch');
+    renderChips();
+    loadDealers(true);
+  });
+
+  $('#dealerList').addEventListener('click', async e => {
+    const vis = e.target.closest('[data-visit]');
+    if (vis){ await toggleVisit(vis.getAttribute('data-visit')); return; }
+    const add = e.target.closest('[data-add]');
+    if (add){
+      const id = add.getAttribute('data-add');
+      const d = state.items.find(x => x.id === id) || state.route.find(x => x.id === id);
+      if (inRoute(id)){ removeRoute(id); add.classList.remove('on'); add.textContent = '동선 담기'; toast('동선에서 뺐습니다.'); }
+      else { addRoute(d || {id}); add.classList.add('on'); add.textContent = '동선 담김'; toast('오늘 동선에 담았습니다.'); }
+      state.route = []; saveRouteCount();
+      return;
+    }
+    const card = e.target.closest('.ticket');
+    if (!card) return;
+    if (e.target.closest('a')) return;
+    openSheet(card.getAttribute('data-id'));
+  });
+
+  $('#sheet').addEventListener('click', async e => {
+    const openBtn = e.target.closest('[data-open]');
+    if (openBtn){ e.preventDefault(); openSheet(openBtn.getAttribute('data-open')); return; }
+    const stamp = e.target.closest('[data-stamp]');
+    if (stamp){ await toggleVisit(stamp.getAttribute('data-stamp')); return; }
+    const add = e.target.closest('[data-add]');
+    if (add){
+      const id = add.getAttribute('data-add');
+      if (inRoute(id)){ removeRoute(id); add.classList.remove('on'); add.textContent = '오늘 동선에 담기'; toast('동선에서 뺐습니다.'); }
+      else { addRoute(state.sheetDealer || state.items.find(x => x.id === id) || {id, name:''}); add.classList.add('on'); add.textContent = '동선에서 빼기'; toast('오늘 동선에 담았습니다.'); }
+      state.route = []; saveRouteCount();
+      return;
+    }
+    const del = e.target.closest('.del-cmt');
+    if (del){
+      const cid = del.getAttribute('data-cid');
+      try {
+        await api('api/comment/' + cid + '/delete', {method:'POST'});
+        toast('코멘트를 삭제했습니다.');
+        loadSheet(state.sheetId);
+      } catch (err){ toast('삭제 실패: ' + err.message); }
+      return;
+    }
+  });
+  $('#backdrop').addEventListener('click', closeSheet);
+
+  /* 동선 화면 상단 바 — ← 대리점 목록 / ✕ 닫기 */
+  $('#routeBack').addEventListener('click', () => setTab('dealers'));
+  $('#routeClose').addEventListener('click', () => {
+    const back = (state.prevTab && state.prevTab !== 'route') ? state.prevTab : 'dealers';
+    setTab(back);
+  });
+
+  /* 상세(모달) 상단 바 — ← 대리점 목록 / ✕ 닫기 */
+  $('#sheetBack').addEventListener('click', () => { closeSheet(); setTab('dealers'); });
+  $('#sheetClose').addEventListener('click', closeSheet);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && state.sheetId) closeSheet();
+  });
+
+  $('#routeHead').addEventListener('click', e => {
+    if (e.target.closest('a')) return;
+  });
+
+  $('#presets').addEventListener('click', async e => {
+    const b = e.target.closest('[data-day]');
+    if (!b) return;
+    await loadPreset(parseInt(b.getAttribute('data-day'), 10));
+  });
+
+  $('#rq').addEventListener('input', e => {
+    const v = e.target.value;
+    $('#rSearchbar').classList.toggle('has-q', !!v);
+    clearTimeout(rqTimer);
+    rqTimer = setTimeout(() => searchRoute(v.trim()), 240);
+  });
+  $('#rqClear').addEventListener('click', () => {
+    $('#rq').value = ''; $('#rSearchbar').classList.remove('has-q'); $('#rResults').innerHTML = '';
+  });
+  $('#rResults').addEventListener('click', async e => {
+    const b = e.target.closest('[data-rtadd]');
+    if (!b) return;
+    const id = b.getAttribute('data-rtadd');
+    if (inRoute(id)) removeRoute(id);
+    else addRoute((state.found && state.found[id]) || {id: id, name: id});
+    await resolveRoute();
+    renderRoute();
+    const now = inRoute(id);
+    b.classList.toggle('on', now);
+    b.textContent = now ? '담김' : '＋ 담기';
+    if (now) toast('동선에 담았습니다. 순서는 아래에서 조정하세요.', 1500);
+  });
+
+  $('#routeBar').addEventListener('click', e => {
+    if (e.target.closest('a')) return;
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.id === 'btnOpt') optimizeRoute();
+    if (t.id === 'btnClear'){
+      clearRoute(); state.route = []; activePreset = -1;
+      document.querySelectorAll('#presets .chip').forEach(c => c.classList.remove('on'));
+      renderRoute(); toast('동선을 비웠습니다.');
+    }
+    if (t.id === 'btnGoList') setTab('dealers');
+  });
+
+  $('#legs').addEventListener('click', async e => {
+    const up = e.target.closest('[data-up]');
+    const down = e.target.closest('[data-down]');
+    const del = e.target.closest('[data-del]');
+    const openBtn = e.target.closest('[data-open]');
+    if (openBtn){ e.preventDefault(); openSheet(openBtn.getAttribute('data-open')); return; }
+    if (!up && !down && !del) return;
+    e.preventDefault();
+    if (state.route.length < 1) return;
+    if (del){
+      const id = del.getAttribute('data-del');
+      removeRoute(id);
+      state.route = state.route.filter(x => x.id !== id);
+      saveOrder(state.route.map(x => x.id));
+      renderRoute(); toast('동선에서 뺐습니다.');
+      return;
+    }
+    const id = (up || down).getAttribute(up ? 'data-up' : 'data-down');
+    const i = state.route.findIndex(x => x.id === id);
+    const j = up ? i - 1 : i + 1;
+    if (i < 0 || j < 0 || j >= state.route.length) return;
+    const arr = state.route.slice();
+    const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    state.route = arr; saveOrder(arr.map(x => x.id)); renderRoute();
+  });
+
+  $('#branchList').addEventListener('click', e => {
+    const j = e.target.closest('[data-branch-jump]');
+    if (!j) return;
+    state.branch = j.getAttribute('data-branch-jump');
+    renderChips(); loadDealers(true); setTab('dealers');
+  });
+
+  $('#logChips').addEventListener('click', e => {
+    const b = e.target.closest('[data-log]');
+    if (!b) return;
+    state.logFilter = b.getAttribute('data-log');
+    loadLog();
+  });
+  $('#logList').addEventListener('click', e => {
+    const o = e.target.closest('[data-open]');
+    if (o){ openSheet(o.getAttribute('data-open')); }
+  });
+
+  $('#bkExport').addEventListener('click', exportBackup);
+  $('#bkImportBtn').addEventListener('click', () => { const inp = $('#bkImport'); inp.value = ''; inp.click(); });
+  $('#bkImport').addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) await importBackup(f);
+  });
+
+  /* ---------------- boot ---------------- */
+  function boot(){
+    syncStore();
+    state.hqTotal = state.hqIds.size;
+    const d = new Date();
+    const wd = ['일','월','화','수','목','금','토'][d.getDay()];
+    $('#mastDate').textContent = d.getFullYear() + '.' + String(d.getMonth()+1).padStart(2,'0') + '.' + String(d.getDate()).padStart(2,'0') + ' (' + wd + ')';
+    $('#statTotal').textContent = fmt(META.total || 0);
+    $('#statVisited').textContent = fmt(state.visited.size);
+    const vfc0 = $('#vfDoneCount'); if (vfc0) vfc0.textContent = fmt(state.visited.size);
+    renderHqProgress();
+    syncAiPrompt();
+    renderChips();
+    renderBranches();
+    loadDealers(true);
+    saveRouteCount();
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
