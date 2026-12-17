@@ -837,7 +837,7 @@
   const state = {
     tab: 'dealers',
     q: '', branch: '본사', sort: 'relevance', visitFilter: 'all',
-    page: 1, size: 20, total: 0, items: [], busy: false,
+    page: 1, size: 20, winSize: 20, total: 0, items: [], busy: false, listDirty: false,
     route: [],          // [{id,name,addr,phone,branch,area,lat,lon,exact,issued}]
     visited: new Set(),
     hqIds: new Set(DEALERS.filter(r => r.branch === '본사').map(r => r.id)),
@@ -1157,6 +1157,15 @@
       visited: vs.has(r.id) ? 1 : 0
     };
   }
+  /* 방문완료한 대리점은 리스트 맨 아래로 — 미방문 먼저, 방문완료 나중.
+     각 그룹 안의 순서는 기존 정렬(본사 우선·관련도·매출·이름 등)을 그대로 둔다(안정 정렬).
+     ids로 콕 집어 받을 때(동선 구성)는 사용자가 정한 순서라 건드리지 않는다. */
+  function splitByVisited(rows, vs){
+    if (!vs || !vs.size) return rows;
+    const todo = [], done = [];
+    rows.forEach(r => (vs.has(r.id) ? done : todo).push(r));
+    return done.length ? todo.concat(done) : rows;
+  }
   function clientDealers(p){
     const q = (p.get('q') || '').trim();
     const branch = (p.get('branch') || '').trim();
@@ -1209,6 +1218,7 @@
     const vs = new Set(readVisited());
     if (onlyVisited === '1') rows = rows.filter(r => vs.has(r.id));
     else if (onlyVisited === '0') rows = rows.filter(r => !vs.has(r.id));
+    if (!ids) rows = splitByVisited(rows, vs);   /* 미방문 먼저 · 방문완료는 맨 아래(페이지 넘겨도 유지) */
     const total = rows.length;
     const start = (page - 1) * size;
     const chunk = rows.slice(start, start + size);
@@ -2437,17 +2447,28 @@
   async function loadDealers(reset){
     if (state.busy) return;
     state.busy = true;
-    if (reset){ state.page = 1; state.items = []; }
+    if (reset){ state.page = 1; state.items = []; state.listDirty = false; state.winSize = state.size; }
+    if (!state.winSize) state.winSize = state.size;
+    let page = state.page, size = state.winSize, replace = !!reset;
+    if (!reset && state.listDirty && state.items.length){
+      /* 방문확인으로 카드 순서가 바뀐 뒤 ‘더 보기’ — 지금 보이는 만큼을 새 정렬로 다시 받아 통째로 갈아 끼운다
+         (이어 붙이면 방문완료 카드가 리스트 중간에 남는다) */
+      size = Math.min(60, state.items.length + state.winSize);
+      page = 1; replace = true;
+    }
     const qs = new URLSearchParams({
       branch: state.branch, q: state.q, sort: state.sort,
-      page: String(state.page), size: String(state.size)
+      page: String(page), size: String(size)
     });
     if (state.visitFilter === 'done') qs.set('visited', '1');
     else if (state.visitFilter === 'todo') qs.set('visited', '0');
     try {
       const j = await api('api/dealers?' + qs.toString());
       state.total = j.total;
-      state.items = reset ? j.items : state.items.concat(j.items);
+      state.items = replace ? j.items : state.items.concat(j.items);
+      state.page = page;
+      state.winSize = size;
+      state.listDirty = false;
       renderDealers(reset);
     } catch (e){
       toast('목록을 불러오지 못했습니다: ' + e.message);
@@ -3178,6 +3199,20 @@
       const vb = card.querySelector('[data-visit]');
       if (vb){ vb.classList.toggle('on', v); vb.textContent = v ? '방문확인 ✓' : '방문확인'; }
     });
+    resortDealerList();
+  }
+  /* 리스트에서 방문확인을 켜고 끄면 그 카드를 새 정렬 위치(맨 아래)로 바로 옮긴다.
+     다시 그리지 않고 카드만 옮기므로 스크롤·배지·이벤트가 그대로 유지된다. */
+  function resortDealerList(){
+    const list = $('#dealerList');
+    if (!list || !state.items.length) return;
+    const before = state.items.map(d => d.id).join(',');
+    state.items = splitByVisited(state.items, state.visited);
+    if (state.items.map(d => d.id).join(',') === before) return;
+    state.listDirty = true;
+    const cards = Array.from(list.querySelectorAll('.ticket[data-id]'));
+    if (!cards.length) return;
+    cards.filter(c => state.visited.has(c.getAttribute('data-id'))).forEach(c => list.appendChild(c));
   }
   /* 동선 탭 정류장 카드 — 다시 그리지 않고 배지만 갈아 끼워 스크롤을 유지한다 */
   function refreshVisitedInRoute(){
