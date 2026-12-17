@@ -631,7 +631,7 @@
             <button type="button" id="aiRun">실행</button>
           </div>
           <div class="aifoot">
-            <span class="ainote">기본 기준 지부: 본사 (41곳) · 지부명(카보드 등) 말하면 그 지부만 · 전체라고 말할 때만 전 지부 · 기준 대리점·지역은 동선에 포함 · N개 · 미방문 · 동선에 "OO점 추가"라고 하면 기존 동선에 합쳐 최적 재정렬</span>
+            <span class="ainote">기본 기준 지부: 본사 (41곳) · 지부명(카보드 등) 말하면 그 지부만 · 전체라고 말할 때만 전 지부 · 기준 대리점·지역은 동선에 포함 · N개 · 미방문 · 동선에 "OO점 추가"라고 하면 기존 동선에 합쳐 최적 재정렬 · "OO점 3번째로"라고 하면 그 자리에 고정하고 나머지 재배치</span>
             <a class="ai-prompt" id="aiPrompt" href="prompt:대리점 동선 관리 앱에서 AI 요청사항으로 동선을 짜 줘.">피클에게 보내기</a>
           </div>
         </div>
@@ -1602,6 +1602,125 @@
       totalKm: Math.round(totalKm * 10) / 10, totalMin: totalMin,
       backKm: back != null ? Math.round(back * 10) / 10 : null, backMin: backMin, message: ''};
   }
+  /* ---------------- AI 동선 순서 지정 (reorder) ---------------- */
+  function _nCr(n, k){
+    if (k < 0 || k > n) return 0;
+    k = Math.min(k, n - k);
+    let v = 1;
+    for (let i = 1; i <= k; i++) v = v * (n - k + i) / i;
+    return Math.round(v);
+  }
+  function _orderCombos(n, k, cb){
+    if (k <= 0){ cb([]); return; }
+    const pick = [];
+    (function rec(start){
+      if (pick.length === k){ cb(pick.slice()); return; }
+      for (let i = start; i < n; i++){ pick.push(i); rec(i + 1); pick.pop(); }
+    })(0);
+  }
+  /* 요청 문장에서 원하는 순서(1부터)를 뽑는다. 위치 지정이 없으면 null
+     예: "5번째로", "3번", "첫 번째", "맨 앞", "마지막", "맨 뒤로" */
+  function _reqPosition(tt, len){
+    const m = tt.match(/(\d+)\s*번/);
+    if (m) return {n: parseInt(m[1], 10), word: m[0], how: 'number'};
+    if (/(첫번째|첫째|맨앞|맨처음|제일앞|제일처음|맨첫|가장앞|처음으로)/.test(tt)) return {n: 1, word: '맨앞', how: 'first'};
+    if (/(마지막|맨뒤|맨끝|제일뒤|제일끝|가장뒤|끝으로|최후)/.test(tt)) return {n: len, word: '맨뒤', how: 'last'};
+    return null;
+  }
+  /* 기존 동선의 구성(대리점 100% 그대로)은 유지하고, 지정한 대리점만 N번째 자리에 고정한 뒤
+     나머지는 출발(블라스크 본사) → 경유지 → 도착(고덕자이) 총 거리가 최소가 되게 다시 배치한다. */
+  function _aiReorder(text, rows, currentIds){
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    const tt = t.replace(/ /g, '');
+    const byId = new Map(rows.map(r => [r.id, r]));
+    const base = [], seen = new Set();
+    for (const cid of _normRouteIds(currentIds)){
+      const r = byId.get(cid) || findDealer(cid);
+      if (r && !seen.has(r.id)){ seen.add(r.id); base.push(r); }
+    }
+    const places = META.places || {};
+    const hq = places.hq || {name: '블라스크 본사'};
+    const home = places.home || {name: '고덕자이'};
+    const startOut = {name: hq.name, addr: hq.addr, lat: hq.lat, lon: hq.lon};
+    const endOut = {name: home.name, addr: home.addr, lat: home.lat, lon: home.lon};
+    function plain(orderRows, msg, extra){
+      let prev = hq;
+      const stops = [];
+      let kmSum = 0.0, minSum = 0;
+      orderRows.forEach((r, idx) => {
+        const leg = _km(prev, r), legMin = _minutes(leg);
+        if (leg != null){ kmSum += leg; minSum += legMin || 0; }
+        stops.push(_brief(r, {seq: idx + 1, legKm: leg != null ? Math.round(leg * 10) / 10 : null, legMin: legMin}));
+        prev = r;
+      });
+      const back = orderRows.length ? _km(prev, home) : null;
+      const backMin = _minutes(back);
+      if (back != null){ kmSum += back; minSum += backMin || 0; }
+      const parsed = Object.assign({mode: 'reorder', count: stops.length, baseCount: base.length, sort: 'pinned'}, extra || {});
+      const pinned = parsed.targetId ? base.filter(r => r.id === parsed.targetId)[0] : null;
+      return {
+        ok: true, mode: 'reorder', query: t, parsed: parsed,
+        anchor: pinned ? {id: pinned.id, name: pinned.name || '', addr: pinned.addr || '',
+          lat: pinned.lat == null ? null : pinned.lat, lon: pinned.lon == null ? null : pinned.lon, kind: 'dealer'} : null,
+        start: startOut, end: endOut, stops: stops, route: stops.map(x => x.id),
+        totalKm: Math.round(kmSum * 10) / 10, totalMin: minSum,
+        backKm: back != null ? Math.round(back * 10) / 10 : null, backMin: backMin, message: msg
+      };
+    }
+    if (base.length < 2){
+      return plain(base, '순서를 바꾸려면 동선에 2곳 이상이 있어야 합니다. 먼저 동선을 짜거나 동선 탭에 2곳 이상 담아 주세요.');
+    }
+    const pos = _reqPosition(tt, base.length);
+    if (!pos){
+      return plain(base, '몇 번째로 옮길지 함께 적어 주세요. (예: "구월점을 3번째로")');
+    }
+    let target = _matchNamedIn(t, base, tt) || _matchBizIn(t, base, tt);
+    if (target == null){
+      const g = _findNamedDealer(t, rows);
+      if (g && seen.has(g.id)) target = g;
+      else if (g){
+        return plain(base, (g.name || g.id) + '은(는) 지금 동선 ' + base.length + '곳에 없습니다. 순서는 동선에 있는 대리점만 바꿀 수 있습니다. 동선에 넣으려면 "'
+          + (g.name || '') + ' 추가"라고 해 주세요.');
+      } else {
+        return plain(base, '순서를 바꿀 대리점을 찾지 못했습니다. 동선에 있는 대리점 이름을 함께 적어 주세요. (예: "구월점을 3번째로")');
+      }
+    }
+    const len = base.length;
+    let want = isFinite(pos.n) ? Math.round(pos.n) : len;
+    const asked = want;
+    want = Math.max(1, Math.min(len, want));
+    const curIdx = base.map(r => r.id).indexOf(target.id);
+    const others = base.filter(r => r.id !== target.id);
+    const k = want - 1;               // target 앞에 놓을 대리점 수
+    let best = null;
+    const consider = preIdx => {
+      const preSet = new Set(preIdx);
+      const pre = preIdx.map(i => others[i]);
+      const suf = others.filter((_, i) => !preSet.has(i));
+      /* 고정할 대리점에 좌표가 없으면 거리 계산이 불가능하므로 출발/도착지로 대신한다. */
+      const pinOk = target.lat != null && target.lon != null;
+      const order = _optimizeOrder(hq, pre, pinOk ? target : null)
+        .concat([target], _optimizeOrder(pinOk ? target : hq, suf, home));
+      const kmv = _pathKm(hq, order, home);
+      if (best == null || kmv < best.km - 1e-9) best = {km: kmv, order: order};
+    };
+    if (_nCr(others.length, k) <= 400){
+      _orderCombos(others.length, k, consider);
+    } else {
+      /* 대리점이 너무 많으면 전체 최적 순서를 앞/뒤로 나눠 쓴다. */
+      const full = _optimizeOrder(hq, others, home);
+      consider(full.slice(0, k).map(r => others.indexOf(r)));
+    }
+    const order = best.order;
+    const nm = target.name || target.id;
+    const note = (asked !== want)
+      ? '요청한 ' + asked + '번째는 동선 ' + len + '곳 범위를 넘어 ' + want + '번째로 맞췄습니다.'
+      : '';
+    return plain(order, nm + '을(를) ' + want + '번째로 배치해 동선을 다시 짰습니다.', {
+      targetId: target.id, targetName: nm, position: want, fromPosition: curIdx + 1,
+      moved: (curIdx + 1) !== want, clamped: asked !== want, note: note
+    });
+  }
   function clientAiRequest(payload){
     let text = String(payload.text || '').trim();
     if (!text) throw new Error('AI 요청사항을 입력해 주세요.');
@@ -1610,7 +1729,14 @@
     const visited = new Set(readVisited());
     const tt = text.replace(/ /g, '');
     const curIds = _normRouteIds(payload.currentRoute);
-    if (_wantsAppend(tt) && curIds.length) return _aiAppend(text, rows, curIds, visited);
+    const appending = _wantsAppend(tt) && curIds.length > 0;
+    /* 위치 지정(5번째·맨뒤 등) + 대리점명이 함께 있으면 새 동선을 짜지 않고 기존 동선의 순서만 바꾼다. */
+    if (curIds.length >= 2 && _reqPosition(tt, curIds.length) && !NEW_ROUTE_WORDS.some(w => tt.includes(w))){
+      const named = _findNamedDealer(text, rows);
+      const inBase = !!(named && curIds.indexOf(named.id) >= 0);
+      if (named && (inBase || !appending)) return _aiReorder(text, rows, curIds);
+    }
+    if (appending) return _aiAppend(text, rows, curIds, visited);
     return aiPlan(text, rows, visited);
   }
   function clientLoad(){
@@ -1861,6 +1987,38 @@
       return '<section class="aiout"><div class="empty-msg">' + esc(j.message || '조건에 맞는 대리점을 찾지 못했습니다.')
         + '</div><div class="aiout-acts"><a class="ai-prompt" href="' + esc(aiPromptHref(j.query || '')) + '">피클에게 보내기</a></div></section>';
     }
+    if (j.mode === 'reorder'){
+      const pr = j.parsed || {};
+      const aiIds = (j.route && j.route.length) ? j.route : j.stops.map(s => s.id);
+      const appliedNow = sameIds(routeIds(), aiIds);
+      const condR = [];
+      condR.push('기존 동선 ' + fmt(pr.baseCount != null ? pr.baseCount : j.stops.length) + '곳 그대로');
+      if (pr.targetName) condR.push(pr.targetName + ' → ' + fmt(pr.position) + '번째');
+      condR.push('총 ' + j.stops.length + '곳');
+      const pathStopsR = j.stops.map(s => esc(s.name)).join(' → ');
+      let noteR = '';
+      if (j.message) noteR = esc(j.message) + (pr.note ? ' ' + esc(pr.note) : '');
+      else if (pr.note) noteR = esc(pr.note);
+      const acts = pr.targetId
+        ? '<button type="button" class="apply" id="aiApply">'
+            + (appliedNow ? '✓ 동선 탭에 적용됨 (' + aiIds.length + '곳)' : '이 동선으로 바로 적용')
+          + '</button>'
+        : '';
+      return '<section class="aiout">'
+        + '<div class="aiout-hd">'
+        +   '<div class="t"><b>AI 동선 · 순서 조정</b><span class="cnt">' + j.stops.length + '곳</span>'
+        +     '<span class="ainote">총 ' + j.totalKm + 'km' + (j.totalMin ? ' · 예상 약 ' + (Math.round(j.totalMin / 60 * 10) / 10) + '시간' : '') + '</span>'
+        +     '<button type="button" class="x" id="aiClose" aria-label="AI 동선 결과 닫기">✕ 닫기</button></div>'
+        +   '<p class="cond">조건 · ' + esc(condR.join(' · ')) + ' · 요청: “' + esc(j.query || '') + '”</p>'
+        +   '<div class="aiout-path"><span>출발 ' + esc((j.start && j.start.name) || '블라스크 본사') + '</span><span class="ar">→</span><span>' + pathStopsR + '</span><span class="ar">→</span><span>도착 ' + esc((j.end && j.end.name) || '고덕자이') + '</span></div>'
+        + '</div>'
+        + '<ol class="aistops">' + j.stops.map(aiStopHTML).join('') + '</ol>'
+        + (noteR ? '<p class="ai-return">' + noteR + '</p>' : '')
+        + (acts ? '<div class="aiout-acts">' + acts
+            + '<a class="ai-prompt" href="' + esc(aiPromptHref(j.query || '')) + '">피클에게 보내기</a>'
+          + '</div>' : '')
+        + '</section>';
+    }
     const p = j.parsed || {};
     const isAppend = j.mode === 'append';
     const cond = [];
@@ -1967,8 +2125,8 @@
         body: JSON.stringify({text: text, currentRoute: curIds})
       });
       const hasStops = !!(j.stops && j.stops.length);
-      /* mode 'new'(새 동선)일 때만 이전 AI 동선을 지운다. 'append'(기존 동선에 추가)면 기존 동선은 그대로 둔다. */
-      const cleared = (j.mode === 'append') ? 0 : (hasStops ? clearAiRouteIfUntouched() : 0);
+      /* mode 'new'(새 동선)일 때만 이전 AI 동선을 지운다. 'append'(기존 동선에 추가)/'reorder'(순서 변경)면 기존 동선은 그대로 둔다. */
+      const cleared = (j.mode === 'append' || j.mode === 'reorder') ? 0 : (hasStops ? clearAiRouteIfUntouched() : 0);
       state.ai = j;
       $('#aiResult').innerHTML = aiResultHTML(j, {cleared: cleared});
     } catch (e){
@@ -1986,9 +2144,11 @@
     if (!ids.length){ toast('담을 동선이 없습니다.'); return; }
     const beforeN = routeIds().length;
     const isAppend = !!(state.ai && state.ai.mode === 'append');
+    const isReorder = !!(state.ai && state.ai.mode === 'reorder');
     /* append 결과는 기존 동선을 포함하므로 지우지 않고 그대로 저장한다(기존 동선 100% 유지).
+       reorder 결과는 같은 대리점 구성을 새 순서로 저장한다.
        새 동선(new) 결과만 기존 동선을 완전히 지우고 교체한다. */
-    if (isAppend){
+    if (isAppend || isReorder){
       saveOrder(ids);
     } else {
       clearRoute();
@@ -2003,7 +2163,9 @@
       toast('동선 저장에 실패했습니다. 다시 시도해 주세요.');
       return;
     }
-    toast(beforeN
+    toast(isReorder
+      ? '동선 ' + ids.length + '곳의 순서를 바꿔 적용했습니다.'
+      : beforeN
       ? (isAppend
           ? '기존 ' + fmt(beforeN) + '곳은 그대로 두고 1곳을 추가해 총 ' + ids.length + '곳으로 적용했습니다.'
           : '기존 동선 ' + beforeN + '곳을 지우고 새 동선 ' + ids.length + '곳으로 교체했습니다.')
