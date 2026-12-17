@@ -592,6 +592,15 @@
   .pending{display:flex;align-items:center;gap:8px;background:var(--amber-soft);border-radius:10px;padding:7px 10px;font-size:12px;color:#5d430a}
   @media (prefers-color-scheme: dark){ .pending{color:var(--amber)} }
   .pending audio{height:30px;flex:1;min-width:0}
+  /* 방문코멘트 음성→텍스트 (듣는 중 표시) */
+  .voice-state{
+    display:flex;align-items:center;gap:7px;background:#dc262612;border:1px solid #dc262645;
+    border-radius:10px;padding:8px 11px;font-size:12px;font-weight:700;color:#b91c1c;line-height:1.35;
+  }
+  .voice-state[hidden]{display:none}
+  .voice-state .dot{flex:0 0 auto;width:9px;height:9px;border-radius:99px;background:#dc2626;animation:voicePulse 1s ease-in-out infinite}
+  @keyframes voicePulse{0%,100%{opacity:.3;transform:scale(.82)}50%{opacity:1;transform:scale(1)}}
+  @media (prefers-color-scheme: dark){ .voice-state{color:#fca5a5;border-color:#7f1d1d;background:#dc262622} }
   .cmts{display:grid;gap:8px;margin-top:10px}
   .cmt{border:1px solid var(--line);border-radius:11px;padding:9px 11px;background:var(--card-2)}
   .cmt .when{font-family:"JetBrains Mono",monospace;font-size:10.5px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
@@ -751,7 +760,7 @@
       <div class="hint">방문 확인·코멘트·동선은 Supabase에 실시간으로 저장되어 두 사람의 폰에서 함께 보입니다. 연결이 끊기면 이 기기에 보관했다가 자동으로 다시 올립니다. 필요하면 아래에서 백업해 두세요.</div>
       <div class="backup" id="backupBox">
         <div class="sec-title">백업 · 다른 기기로 옮기기</div>
-        <p class="hint">방문 확인·코멘트·동선을 JSON 파일로 내보내고 불러올 수 있습니다. 녹음 파일은 백업에 포함되지 않습니다.</p>
+        <p class="hint">방문 확인·코멘트·동선을 JSON 파일로 내보내고 불러올 수 있습니다. 코멘트는 글자로 저장됩니다.</p>
         <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="act" id="bkExport">JSON 내보내기</button>
           <button type="button" class="act" id="bkImportBtn">JSON 불러오기</button>
@@ -830,7 +839,6 @@
     hqTotal: 0,
     cycleNo: 1,
     sheetId: null,
-    pendingAudio: null,
     logFilter: 'all',
     presetTimes: {},
     found: {},
@@ -2138,16 +2146,6 @@
         }
       });
     },
-    commentAudio(cid, blob, mime, bytes){
-      if (!SB_ON) return;
-      sbPush('voice', async () => {
-        const up = await sbUploadAudio(cid, blob, mime, bytes);
-        const list = readComments();
-        const c = list.find(x => x.id === cid);
-        if (c){ c.audioUrl = up.url; c.mime = up.mime; c.bytes = up.bytes; writeComments(list); }
-        await sbFetch('/rest/v1/navi_comments?id=eq.' + enc(cid), {method: 'PATCH', body: {audio_url: up.url, mime: up.mime, bytes: up.bytes}, headers: {Prefer: 'return=minimal'}});
-      });
-    },
     pushAll(){
       if (!SB_ON) return;
       sbPush('pushAll', doPushAll);
@@ -2723,7 +2721,7 @@
   /* ---------------- sheet ---------------- */
   function openSheet(id){
     state.sheetId = id;
-    state.pendingAudio = null;
+    if (cmtVoice) cmtVoiceStop(true);   /* 다른 대리점으로 넘어가면 진행 중이던 인식은 정리 */
     $('#sheetInner').innerHTML = '<div class="empty" style="border:0">불러오는 중…</div>';
     $('#sheet').classList.add('on');
     $('#sheet').setAttribute('aria-hidden', 'false');
@@ -2732,12 +2730,12 @@
     loadSheet(id);
   }
   function closeSheet(){
+    if (cmtVoice) cmtVoiceStop(true);
     $('#sheet').classList.remove('on');
     $('#sheet').setAttribute('aria-hidden', 'true');
     $('#backdrop').classList.remove('on');
     document.body.style.overflow = '';
     state.sheetId = null;
-    state.pendingAudio = null;
   }
   async function loadSheet(id){
     let d;
@@ -2789,21 +2787,20 @@
       + '</div>'
       + '<div class="sec-title">방문 코멘트</div>'
       + '<div class="composer">'
-      +   '<textarea id="cText" placeholder="방문 내용을 적어 두세요. 키보드의 마이크 버튼으로 말해서 입력할 수도 있습니다."></textarea>'
+      +   '<textarea id="cText" placeholder="방문 내용을 적어 두세요. 말로 남기려면 아래 ‘🎙 말로 코멘트 입력’을 누르고 말씀하세요."></textarea>'
+      +   '<div id="cVoiceState" class="voice-state" hidden><span class="dot"></span><span>듣고 있어요... 말을 마치면 자동으로 글자가 되고, 끝내려면 ‘■ 중지’를 누르세요.</span></div>'
       +   '<div class="row">'
-      +     '<label class="act" style="cursor:pointer">🎙 녹음 파일 첨부'
-      +       '<input type="file" id="cAudio" accept="audio/*" capture="microphone" hidden>'
-      +     '</label>'
-      +     '<button type="button" class="act save" id="cSave">저장</button>'
+      +     '<button type="button" class="act micbtn" id="cMic" aria-label="말로 코멘트 입력" aria-pressed="false">🎙 말로 코멘트 입력</button>'
+      +     '<button type="button" class="act save" id="cSave">코멘트 저장</button>'
       +   '</div>'
-      +   '<div id="pendingBox"></div>'
       + '</div>'
       + '<div class="cmts" id="cmts">' + cmtList(d.comments || []) + '</div>'
-      + '<p class="hint">음성은 폰 녹음기(또는 음성 녹음 앱)로 녹음한 파일을 첨부하면 서버에 올라가 두 사람의 폰에서 모두 재생됩니다.</p>';
+      + '<p class="hint">말로 남긴 내용은 글자로 바뀌어 코멘트에 저장됩니다. 저장하기 전에 입력창에서 고칠 수 있고, 오디오 파일은 만들지 않습니다.</p>';
 
-    $('#cAudio').addEventListener('change', onPickAudio);
+    $('#cMic').addEventListener('click', cmtVoiceToggle);
     $('#cSave').addEventListener('click', () => saveComment(d.id));
     hydrateAudio($('#sheetInner'));
+    if (cmtVoice) cmtVoiceUi(true);
   }
 
   function audioTag(c){
@@ -2823,67 +2820,137 @@
     }).join('');
   }
 
-  function onPickAudio(e){
-    const f = e.target.files && e.target.files[0];
-    if (!f) return;
-    state.pendingAudio = f;
-    const url = URL.createObjectURL(f);
-    $('#pendingBox').innerHTML = '<div class="pending"><span>🎙 ' + esc(f.name || '녹음 파일') + ' · ' + (f.size/1024).toFixed(0) + 'KB</span>'
-      + '<audio controls src="' + url + '"></audio>'
-      + '<button type="button" id="pCancel" style="border:0;background:transparent;cursor:pointer;color:inherit;font-size:15px">×</button></div>';
-    $('#pCancel').addEventListener('click', () => {
-      state.pendingAudio = null; $('#pendingBox').innerHTML = ''; $('#cAudio').value = '';
-    });
+  /* ---------------- 방문코멘트 음성→텍스트 (SpeechRecognition) ---------------- */
+  let cmtVoice = null;
+  const CMT_UNSUPPORTED = '이 브라우저에서는 음성 인식을 쓸 수 없습니다. 크롬(Android)이나 삼성 인터넷으로 열거나, 키보드의 마이크 버튼으로 입력해 주세요.';
+
+  function cmtVoiceUi(on){
+    const btn = $('#cMic'), st = $('#cVoiceState');
+    if (btn){
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.textContent = on ? '■ 중지' : '🎙 말로 코멘트 입력';
+    }
+    if (st) st.hidden = !on;
+  }
+  function cmtVoiceSaid(s){
+    return (s.final + (s.interim ? ' ' + s.interim : '')).replace(/\s+/g, ' ').trim();
+  }
+  function cmtVoicePaint(){
+    const ta = $('#cText');
+    if (!ta || !cmtVoice) return;
+    const said = cmtVoiceSaid(cmtVoice);
+    ta.value = cmtVoice.base + (said ? (cmtVoice.base ? '\n' : '') + said : '');
+  }
+  function cmtVoiceStop(silent){
+    const s = cmtVoice;
+    cmtVoice = null;
+    if (!s) return;
+    s.want = false;
+    try { s.rec.stop(); } catch (e) {}
+    const said = cmtVoiceSaid(s);
+    const ta = $('#cText');
+    if (ta){
+      ta.value = s.base + (said ? (s.base ? '\n' : '') + said : '');
+      if (said && !silent){
+        ta.focus();
+        try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (e) {}
+      }
+    }
+    cmtVoiceUi(false);
+    if (silent) return;
+    if (said) toast('말한 내용을 코멘트에 넣었습니다. 확인하고 ‘코멘트 저장’을 눌러 주세요.', 2800);
+    else if (!s.errored) toast('음성이 인식되지 않았습니다. 다시 눌러 말씀해 주세요.', 2400);
+  }
+  function cmtVoiceToggle(){
+    if (cmtVoice) cmtVoiceStop(false);
+    else cmtVoiceStart();
+  }
+  function cmtVoiceStart(){
+    /* 인식기는 누를 때마다 확인한다 (인앱 웹뷰에서 뒤늦게 준비되는 경우까지) */
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR){ toast(CMT_UNSUPPORTED, 3800); return; }
+    const ta = $('#cText');
+    if (!ta) return;
+    /* 검색·AI 입력창의 마이크가 켜져 있으면 끈다 (인식기는 한 번에 하나) */
+    if (voiceSess){
+      const prev = voiceSess;
+      prev.cancelled = true;
+      try { prev.rec.abort(); } catch (e) {}
+      voiceEnd(prev);
+    }
+    let rec;
+    try { rec = new SR(); }
+    catch (e){ toast(CMT_UNSUPPORTED, 3800); return; }
+    const s = { rec: rec, base: String(ta.value || '').replace(/\s+$/, ''), final: '', interim: '', want: true, errored: false, restarts: 0 };
+    cmtVoice = s;
+    rec.lang = 'ko-KR';
+    rec.interimResults = true;      /* 말하는 동안 실시간 미리보기 */
+    rec.continuous = true;          /* 여러 문장을 이어서 말해도 계속 듣는다 */
+    rec.maxAlternatives = 1;
+    cmtVoiceUi(true);
+    rec.onresult = function(e){
+      if (cmtVoice !== s) return;
+      let fin = '', inter = '';
+      for (let i = e.resultIndex || 0; i < e.results.length; i++){
+        const r = e.results[i];
+        const t = (r && r[0] && r[0].transcript) || '';
+        if (r && r.isFinal) fin += t; else inter += t;
+      }
+      if (fin) s.final = (s.final + ' ' + fin).replace(/\s+/g, ' ').trim();
+      s.interim = inter.replace(/\s+/g, ' ').trim();
+      cmtVoicePaint();
+    };
+    rec.onerror = function(e){
+      if (cmtVoice !== s) return;
+      const code = (e && e.error) || '';
+      if (code === 'no-speech' || code === 'aborted') return;  /* 잠깐 멈춘 것뿐이면 계속 */
+      s.errored = true;
+      if (code === 'not-allowed' || code === 'service-not-allowed')
+        toast('마이크 권한이 거부되었습니다. 주소창의 자물쇠·사이트 설정에서 마이크를 허용한 뒤 다시 눌러 주세요.', 4200);
+      else if (code === 'audio-capture')
+        toast('마이크를 찾을 수 없습니다. 마이크가 연결되어 있는지 확인해 주세요.', 3200);
+      else if (code === 'network')
+        toast('음성 인식 서버에 연결하지 못했습니다. 네트워크를 확인한 뒤 다시 시도해 주세요.', 3600);
+      else
+        toast('음성 인식에 실패했습니다. (' + code + ') 다시 시도해 주세요.', 3200);
+    };
+    rec.onend = function(){
+      if (cmtVoice !== s) return;
+      /* 조용해져서 인식기가 스스로 멈추면 다시 켜서 계속 듣는다 */
+      if (s.want && !s.errored && s.restarts < 40){
+        s.restarts += 1;
+        try { rec.start(); return; } catch (e) {}
+      }
+      cmtVoiceStop(false);
+    };
+    try { rec.start(); }
+    catch (e){
+      s.errored = true;
+      cmtVoiceStop(false);
+      toast('음성 인식을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.', 3000);
+    }
   }
 
   async function saveComment(dealerId){
+    if (cmtVoice) cmtVoiceStop(true);          /* 듣는 중이면 인식된 글자를 먼저 입력창에 확정 */
     const text = ($('#cText') && $('#cText').value || '').trim();
-    const file = state.pendingAudio;
-    if (!text && !file){ toast('코멘트 내용을 입력하거나 녹음 파일을 첨부해 주세요.'); return; }
+    if (!text){ toast('코멘트 내용을 입력하거나 ‘🎙 말로 코멘트 입력’으로 말씀해 주세요.'); return; }
     const btn = $('#cSave');
     btn.disabled = true;
     btn.innerHTML = '<span class="spin"></span> 저장 중';
     try {
-      const j = await api('api/comment', {
+      /* 글자 코멘트만 저장한다 (오디오 파일 생성·업로드 없음) */
+      await api('api/comment', {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({id: dealerId, text: text || '음성 메모'})
+        body: JSON.stringify({id: dealerId, text: text})
       });
-      const cid = j.comment.id;
-      let audioOk = true;
-      if (file){
-        try { await uploadAudio(cid, file); }
-        catch (err) { audioOk = false; toast('코멘트는 저장했지만 녹음 파일은 저장하지 못했습니다: ' + (err && err.message || err), 3200); }
-      }
-      state.pendingAudio = null;
-      if (audioOk) toast(file ? '코멘트와 음성을 저장했습니다.' : '코멘트를 저장했습니다.');
+      toast('코멘트를 저장했습니다.');
       await loadSheet(dealerId);
       if (state.tab === 'log') loadLog();
     } catch (e){
       toast('저장 실패: ' + e.message, 2600);
-      btn.disabled = false; btn.textContent = '저장';
-    }
-  }
-
-  async function uploadAudio(cid, file){
-    const buf = await file.arrayBuffer();
-    const blob = new Blob([buf], {type: file.type || 'audio/mp4'});
-    await idbPut(cid, blob);                     /* 이 기기 오프라인 재생용 */
-    const list = readComments();
-    const c = list.find(x => x.id === cid);
-    if (c){
-      c.mime = file.type || 'audio/mp4';
-      c.bytes = buf.byteLength;
-      writeComments(list);
-    }
-    if (SB_ON){
-      /* 서버 Storage(voice-notes)에 올려 두 사람 폰에서 재생되게 한다 */
-      const up = await sbUploadAudio(cid, blob, file.type || 'audio/mp4', buf.byteLength);
-      const l2 = readComments();
-      const c2 = l2.find(x => x.id === cid);
-      if (c2){ c2.audioUrl = up.url; c2.mime = up.mime; c2.bytes = up.bytes; writeComments(l2); }
-      await sbFetch('/rest/v1/navi_comments?id=eq.' + enc(cid), {
-        method: 'PATCH', body: {audio_url: up.url, mime: up.mime, bytes: up.bytes}, headers: {Prefer: 'return=minimal'}
-      });
+      btn.disabled = false; btn.textContent = '코멘트 저장';
     }
   }
 
@@ -3368,6 +3435,7 @@
   function voiceStart(key){
     const cfg = VOICE_TARGETS[key]; if (!cfg) return;
     if (!SR_API){ toast(VOICE_UNSUPPORTED, 3200); return; }
+    if (cmtVoice) cmtVoiceStop(true);   /* 방문코멘트 음성 입력이 켜져 있으면 먼저 글자로 확정 */
     if (voiceSess){
       if (voiceSess.key === key){
         /* 같은 마이크를 다시 누르면 즉시 중지 → 그때까지 인식된 내용으로 실행 */
