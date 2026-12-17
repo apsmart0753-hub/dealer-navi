@@ -1218,7 +1218,7 @@
     const vs = new Set(readVisited());
     if (onlyVisited === '1') rows = rows.filter(r => vs.has(r.id));
     else if (onlyVisited === '0') rows = rows.filter(r => !vs.has(r.id));
-    if (!ids) rows = splitByVisited(rows, vs);   /* 미방문 먼저 · 방문완료는 맨 아래(페이지 넘겨도 유지) */
+    if (!ids && p.get('vorder') !== '0') rows = splitByVisited(rows, vs);   /* 미방문 먼저 · 방문완료는 맨 아래(페이지 넘겨도 유지) */
     const total = rows.length;
     const start = (page - 1) * size;
     const chunk = rows.slice(start, start + size);
@@ -3238,7 +3238,7 @@
     const box = $('#rResults');
     if (!q){ box.innerHTML = ''; return; }
     try {
-      const j = await api('api/dealers?q=' + enc(q) + '&size=6');
+      const j = await api('api/dealers?q=' + enc(q) + '&size=6&vorder=0');   /* 동선 탭 담기 검색은 관련도 순서 그대로 */
       state.found = {};
       j.items.forEach(d => state.found[d.id] = d);
       box.innerHTML = j.items.length ? j.items.map(routeRowHTML).join('')
