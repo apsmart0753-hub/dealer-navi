@@ -399,6 +399,8 @@
   .act.n{background:var(--naver);border-color:transparent;color:#fff}
   .act.save{background:var(--navy-2);border-color:transparent;color:#fff}
   .act.phone{color:var(--ink)}
+  .act.g{color:var(--ink);border-color:var(--navy-2);font-weight:800}
+  @media (prefers-color-scheme: dark){ .act.g{color:var(--navy-ink);border-color:var(--line)} }
   .act.add.on{background:var(--amber);border-color:transparent;color:#241a03}
   .act.stampbtn.on{background:var(--done);border-color:transparent;color:#fff}
   .ticket-acts .grow{flex:1}
@@ -469,7 +471,7 @@
   .endpoint .txt{min-width:0;flex:1}
   .endpoint .txt b{display:block;font-size:13.5px}
   .endpoint .txt span{font-size:11.5px;color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .endpoint .acts{display:flex;gap:5px}
+  .endpoint .acts{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
   .endpoint .act{padding:6px 8px;font-size:11px}
 
   .leg{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;align-items:start}
@@ -844,10 +846,22 @@
   }
 
   /* ---------------- navigation links ----------------
-     일반 모바일 웹이므로 카카오맵(kakaomap://)·네이버지도(nmap://) 앱 스킴을 먼저 시도하고,
-     700ms 안에 앱으로 넘어가지 않으면(페이지가 그대로 보이면) 공식 HTTPS 링크로 폴백한다. */
+     Android는 intent:// 로 카카오맵·네이버지도 앱에 직행하고(설치 안 됐으면 S.browser_fallback_url),
+     iOS·PC는 kakaomap:// · nmap:// 앱 스킴을 시도한 뒤 700ms 안에 안 넘어가면 HTTPS로 폴백한다.
+     geo: 버튼(내비)은 Android 표준 선택창을 띄워 카카오내비·티맵(안드로이드 오토 포함)으로 보낸다. */
   const APP_URL = 'https://apsmart0753-hub.github.io/dealer-navi/';
   const EXT = ' target="_blank" rel="noopener"';
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  const NAV_PKG = {kakaomap: 'net.daum.android.map', nmap: 'com.nhn.android.nmap'};
+  /* kakaomap://route?… → intent://route?…#Intent;scheme=kakaomap;package=…;S.browser_fallback_url=…;end */
+  function intentURL(schemeUrl, fallback){
+    const m = /^([a-z][a-z0-9+.\-]*):\/\/(.*)$/i.exec(String(schemeUrl || ''));
+    if (!m) return '';
+    const scheme = m[1].toLowerCase(), rest = m[2], pkg = NAV_PKG[scheme];
+    if (!pkg || !rest) return '';
+    return 'intent://' + rest + '#Intent;scheme=' + scheme + ';package=' + pkg
+      + (fallback ? ';S.browser_fallback_url=' + encodeURIComponent(fallback) : '') + ';end';
+  }
   function hasExact(p){ return !!(p && p.lat && p.lon && p.exact); }
   function kakaoRouteFor(p){
     if (hasExact(p)) return {
@@ -876,7 +890,9 @@
     if (!pts || pts.length < 2 || !pts.every(hasExact)) return null;
     const sp = pts[0], ep = pts[pts.length - 1];
     let u = 'kakaomap://route?sp=' + sp.lat + ',' + sp.lon;
-    for (let i = 1; i < pts.length - 1; i++) u += '&vp=' + pts[i].lat + ',' + pts[i].lon;
+    /* 공식 스펙: 경유지는 vp, vp2, vp3, vp4, vp5 (최대 5곳) */
+    const vias = pts.slice(1, -1).slice(0, 5);
+    vias.forEach((p, i) => { u += '&' + (i === 0 ? 'vp' : 'vp' + (i + 1)) + '=' + p.lat + ',' + p.lon; });
     u += '&ep=' + ep.lat + ',' + ep.lon + '&by=CAR';
     const web = 'https://map.kakao.com/link/by/car/' + pts.map(p => enc(p.name || '지점') + ',' + p.lat + ',' + p.lon).join('/');
     return {scheme: u, web: web};
@@ -912,15 +928,44 @@
     }
     return {k: kakaoRouteFor(to), n: naverRouteFor(to)};
   }
+  /* 한 지점의 geo: URI — 좌표가 있으면 좌표+이름, 없으면 주소·이름으로 검색 */
+  function geoHref(p){
+    if (!p) return '';
+    const nm = p.name || p.addr || '';
+    if (p.lat && p.lon) return 'geo:' + p.lat + ',' + p.lon + '?q=' + p.lat + ',' + p.lon + (nm ? '(' + nm + ')' : '');
+    const q = p.addr || p.name || '';
+    return q ? 'geo:0,0?q=' + enc(q) : '';
+  }
+  /* 내비 버튼 — Android는 geo:(설치된 내비 앱 선택 → 카카오내비·안드로이드 오토),
+     iOS·PC는 geo:를 처리하지 못하므로 구글지도 길찾기로 연결한다. */
+  function navGeoAnchor(p, label){
+    const g = geoHref(p);
+    if (!g) return '';
+    if (isAndroid) return '<a class="act g" href="' + esc(g) + '">' + (label || '내비') + '</a>';
+    const web = (p.lat && p.lon)
+      ? 'https://www.google.com/maps/dir/?api=1&destination=' + p.lat + ',' + p.lon
+      : 'https://www.google.com/maps/search/?api=1&query=' + enc(p.addr || p.name || '');
+    return '<a class="act g" href="' + esc(web) + '"' + EXT + '>' + (label || '내비') + '</a>';
+  }
+  /* 링크에 걸 href·실행 속성 — Android는 intent:// 직행(타이머 폴백 없음) */
+  function navHrefAttr(r){
+    if (!r) return {href: '', attr: ''};
+    if (isAndroid && r.scheme){
+      const it = intentURL(r.scheme, r.web);
+      if (it) return {href: it, attr: ' data-intent="1"'};
+    }
+    return {href: r.web || '', attr: ' data-scheme="' + esc(r.scheme || '') + '"'};
+  }
   function navAnchor(cls, label, r){
     if (!r) return '';
-    return '<a class="act ' + cls + '" href="' + esc(r.web) + '" data-scheme="' + esc(r.scheme || '') + '">' + label + '</a>';
+    const h = navHrefAttr(r);
+    return '<a class="act ' + cls + '" href="' + esc(h.href) + '"' + h.attr + '>' + label + '</a>';
   }
-  /* 카카오·네이버 이동 버튼 한 쌍 (라벨은 카카오 / 네이버) */
-  function navHTML(kr, nr){
-    return navAnchor('k', '카카오', kr) + navAnchor('n', '네이버', nr);
+  /* 카카오·네이버·내비 이동 버튼 (라벨은 카카오 / 네이버 / 내비) */
+  function navHTML(kr, nr, gp){
+    return navAnchor('k', '카카오', kr) + navAnchor('n', '네이버', nr) + navGeoAnchor(gp);
   }
-  /* 앱 스킴 실행 → 700ms 안에 페이지를 떠나지 않으면 HTTPS 폴백 */
+  /* 앱 스킴 실행 → 700ms 안에 페이지를 떠나지 않으면 HTTPS 폴백 (iOS·PC 전용) */
   let _schemeBusy = false;
   function launchScheme(scheme, fallback){
     if (!scheme){ if (fallback) window.location.href = fallback; return; }
@@ -945,8 +990,14 @@
     }
   }
   document.addEventListener('click', e => {
-    const a = e.target && e.target.closest ? e.target.closest('a[data-scheme]') : null;
+    const a = e.target && e.target.closest ? e.target.closest('a[data-scheme],a[data-intent]') : null;
     if (!a) return;
+    /* Android intent:// 는 S.browser_fallback_url이 폴백을 맡으므로 타이머 없이 바로 넘긴다. */
+    if (a.hasAttribute('data-intent')){
+      e.preventDefault();
+      window.location.href = a.getAttribute('href');
+      return;
+    }
     const scheme = a.getAttribute('data-scheme');
     if (!scheme) return;
     e.preventDefault();
@@ -2237,7 +2288,7 @@
 
   /* ---------------- render: dealer card ---------------- */
   function navActs(d, small){
-    return navHTML(kakaoRouteFor(d), naverRouteFor(d));
+    return navHTML(kakaoRouteFor(d), naverRouteFor(d), d);
   }
   /* 시공내역서 발급수 — 이번달/누적 × 블라스크 울트라/전문가용 제품 */
   function salesBlock(d){
@@ -2371,7 +2422,7 @@
     if (a) a.setAttribute('href', aiPromptHref());
   }
   function aiStopHTML(s, i){
-    const nav = navHTML(kakaoRouteFor(s), naverRouteFor(s));
+    const nav = navHTML(kakaoRouteFor(s), naverRouteFor(s), s);
     return '<li class="aistop">'
       + '<span class="no">' + (i + 1) + '</span>'
       + '<div class="body">'
@@ -2665,6 +2716,7 @@
       +   (d.phone ? '<a class="act phone" href="tel:' + esc(digits(d.phone)) + '">전화 걸기</a>' : '')
       +   navAnchor('k', '카카오', kakaoRouteFor(d))
       +   navAnchor('n', '네이버', naverRouteFor(d))
+      +   navGeoAnchor(d)
       + '</div>'
       + '<div class="sheet-acts">'
       +   '<button type="button" class="act stampbtn' + (v ? ' on' : '') + '" data-stamp="' + esc(d.id) + '">' + (v ? '방문확인 ✓ 해제' : '방문확인') + '</button>'
@@ -2900,7 +2952,7 @@
       +         '</span></div>'
       +       '<div class="ad">' + esc(to.addr || '주소 미확인') + (to.phone ? ' · <span class="mono">' + esc(to.phone) + '</span>' : '') + '</div>'
       +       issLine(to)
-      +       '<div class="acts">' + navAnchor('k', '카카오', l.k) + navAnchor('n', '네이버', l.n)
+      +       '<div class="acts">' + navAnchor('k', '카카오', l.k) + navAnchor('n', '네이버', l.n) + navGeoAnchor(to)
       +         '<a class="act open-detail" href="#" data-open="' + esc(to.id) + '" style="margin-left:auto">상세</a></div>'
       +     '</div>'
       +   '</div>'
@@ -2912,9 +2964,9 @@
     const head = $('#routeHead');
     head.innerHTML = ''
       + '<div class="endpoint"><span class="pin start">출</span><div class="txt"><b>' + esc(HQ.name) + '</b><span>' + esc(HQ.addr) + '</span></div>'
-      +   '<div class="acts">' + navHTML(kakaoRouteFor({name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1}), naverRouteFor({name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1})) + '</div></div>'
+      +   '<div class="acts">' + navHTML(kakaoRouteFor({name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1}), naverRouteFor({name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1}), {name:HQ.name, lat:HQ.lat, lon:HQ.lon}) + '</div></div>'
       + '<div class="endpoint"><span class="pin end">집</span><div class="txt"><b>' + esc(HOME.name) + '</b><span>' + esc(HOME.addr) + '</span></div>'
-      +   '<div class="acts">' + navHTML(kakaoRouteFor({name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1}), naverRouteFor({name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1})) + '</div></div>';
+      +   '<div class="acts">' + navHTML(kakaoRouteFor({name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1}), naverRouteFor({name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1}), {name:HOME.name, lat:HOME.lat, lon:HOME.lon}) + '</div></div>';
 
     $('#presets').innerHTML = DAYS.map((d, i) => {
       return '<button type="button" class="chip day' + (i === activePreset ? ' on' : '') + '" data-day="' + i + '">' + esc(d.day) + '<span class="n">' + d.stops.length + '곳</span></button>';
@@ -2923,10 +2975,12 @@
     const bar = $('#routeBar');
     if (state.route.length){
       const full = fullRouteLinks();
+      const fk = full && full.k ? navHrefAttr(full.k) : null;
+      const fn = full && full.n ? navHrefAttr(full.n) : null;
       bar.innerHTML = ''
         + '<button type="button" class="act" id="btnOpt">최적 순서로 정렬</button>'
-        + (full && full.k ? '<a class="act k" id="btnFullK" href="' + esc(full.k.web) + '" data-scheme="' + esc(full.k.scheme || '') + '">전체 카카오</a>' : '')
-        + (full && full.n ? '<a class="act n" id="btnFullN" href="' + esc(full.n.web) + '" data-scheme="' + esc(full.n.scheme || '') + '">전체 네이버</a>' : '')
+        + (fk ? '<a class="act k" id="btnFullK" href="' + esc(fk.href) + '"' + fk.attr + '>전체 카카오</a>' : '')
+        + (fn ? '<a class="act n" id="btnFullN" href="' + esc(fn.href) + '"' + fn.attr + '>전체 네이버</a>' : '')
         + '<button type="button" class="act" id="btnClear">비우기</button>';
       bar.style.display = 'flex';
     } else {
@@ -3039,6 +3093,7 @@
         + '<div class="acts">'
         +   navAnchor('k', '카카오', kakaoRouteFor(p))
         +   navAnchor('n', '네이버', naverRouteFor(p))
+        +   navGeoAnchor(p)
         +   '<button type="button" class="act" data-branch-jump="' + esc(b.name) + '" style="margin-left:auto">대리점 보기</button>'
         + '</div></div>';
     }).join('') || '<div class="empty">지부 정보가 없습니다.</div>';
@@ -3055,6 +3110,7 @@
           + '<div class="acts">'
           +   navAnchor('k', '카카오', kakaoRouteFor(p))
           +   navAnchor('n', '네이버', naverRouteFor(p))
+          +   navGeoAnchor(p)
           + '</div></div>';
       }).join('')
     ) : '';
