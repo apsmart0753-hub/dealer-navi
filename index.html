@@ -452,7 +452,7 @@
   @media (min-width:820px){
     .subnav{margin-left:-20px;margin-right:-20px;padding-left:20px;padding-right:20px}
   }
-  .route-head{display:grid;gap:9px;margin-bottom:12px}
+  .route-head{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin-bottom:12px}
   .addbox{display:grid;gap:8px;margin-bottom:12px}
   .rresults{display:grid;gap:6px}
   .rrow{
@@ -471,7 +471,7 @@
   .refdays[open] summary::before{content:"▾ "}
   .endpoint{
     display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);
-    border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);
+    border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);min-width:0;
   }
   .pin{
     flex:0 0 auto;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;
@@ -480,7 +480,7 @@
   .pin.start{background:var(--navy);color:#fff}
   .pin.end{background:var(--done);color:#fff}
   .endpoint .txt{min-width:0;flex:1}
-  .endpoint .txt b{display:block;font-size:13.5px}
+  .endpoint .txt b{display:block;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .endpoint .txt span{font-size:11.5px;color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .endpoint .acts{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
   .endpoint .act{padding:6px 8px;font-size:11px}

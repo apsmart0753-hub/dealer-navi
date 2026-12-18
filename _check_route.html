@@ -79,7 +79,7 @@
           var path = url.replace(/^https:\/\/[^\/]+/, '');
           var qi = path.indexOf('?'); var p = qi >= 0 ? path.slice(0, qi) : path; var q = qi >= 0 ? path.slice(qi + 1) : '';
           var tbl = p.split('/').pop();
-          var json = function(data, status){ return Promise.resolve(new Response(JSON.stringify(data), {status: status || 200, headers: {'Content-Type': 'application/json'}})); };
+          var json = function(data, status){ if (status === 204) return Promise.resolve(new Response(null, {status: 204})); return Promise.resolve(new Response(JSON.stringify(data), {status: status || 200, headers: {'Content-Type': 'application/json'}})); };
           if (m !== 'GET' && m !== 'HEAD') window.__writes.push(m + ' ' + path + (opt.body ? ' ' + String(opt.body).slice(0, 160) : ''));
           if (tbl === 'navi_route'){
             if (m === 'GET'){
@@ -181,7 +181,7 @@
     await gotoRouteTab(w1);
     var legNames1 = Array.prototype.map.call(d1.querySelectorAll('#legs .leg-card .nm'), function(x){ return x.textContent; });
     cases1.legsCount = d1.querySelectorAll('#legs .leg').length;
-    cases1.legsContainOnlyNew = legNames1.length === 5 && legNames1.join(',') === stopsFromResult(w1).map(function(s){ return s.name; }).join(',') + ',고덕자이';
+    cases1.legsContainOnlyNew = legNames1.length === 6 && legNames1.slice(0, 5).join(',') === stopsFromResult(w1).map(function(s){ return s.name; }).join(',') && legNames1[5] === '고덕자이';
     out.cases.case1_newRouteReplacesServerRoute = cases1;
 
     /* ---- Case 2: 기존 동선을 직접 손댄 뒤(수동 1곳 추가)에도 새 동선 요청은 전부 교체 ---- */
