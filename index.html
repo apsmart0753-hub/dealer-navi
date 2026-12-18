@@ -2419,10 +2419,14 @@
     try {
       const keep = {};
       ids.forEach(id => { keep[RK + id] = 1; });
-      for (let i = localStorage.length - 1; i >= 0; i--){
+      /* 삭제하면서 localStorage.key(i)를 거꾸로 읽으면 환경에 따라 키 순서가 바뀌어 일부 키가 남을 수 있어
+         먼저 지울 키를 모두 모은 뒤 지운다. */
+      const del = [];
+      for (let i = 0; i < localStorage.length; i++){
         const k = localStorage.key(i);
-        if (k && k.indexOf(RK) === 0 && k !== LIST && !keep[k]) localStorage.removeItem(k);
+        if (k && k.indexOf(RK) === 0 && k !== LIST && !keep[k]) del.push(k);
       }
+      del.forEach(k => localStorage.removeItem(k));
       ids.forEach(id => localStorage.setItem(RK + id, '1'));
       writeOrder(ids);
       if (!ids.length) clearRouteEnd();
@@ -2455,6 +2459,7 @@
   async function pullAll(force, silent){
     if (!SB_ON || syncState.applying || syncState.queue.length) return false;
     if (document.hidden && !force) return false;
+    const rv0 = routeVer;
     const [route, visits, cycles, comments] = await Promise.all([
       sbFetch('/rest/v1/navi_route?select=dealer_id,position&order=position.asc,dealer_id.asc'),
       sbFetch('/rest/v1/navi_visits?select=dealer_id,visited'),
@@ -2474,7 +2479,8 @@
     syncState.fp = fp;
     syncState.applying = true;
     try {
-      routeApplyLocal(order);
+      /* 요청을 기다리는 동안 이 기기에서 동선을 바꿨으면 서버의 옛 동선으로 덮지 않는다. */
+      if (rv0 === routeVer) routeApplyLocal(order);
       lsSet(LS_VISITS, vs);
       lsSet(LS_CYCLES, cyc);
       writeComments(cmts);
@@ -2559,6 +2565,7 @@
   /* ---------------- route storage (per dealer key) ---------------- */
   const RK = 'rt:';
   const LIST = 'rt:__order';
+  let routeVer = 0;   /* 이 기기에서 동선을 바꾼 횟수 — 통신 중에 바뀐 동선을 서버의 옛 목록으로 덮지 않기 위해 */
   function readOrder(){
     try { const v = JSON.parse(localStorage.getItem(LIST) || '[]'); return Array.isArray(v) ? v : []; } catch(e){ return []; }
   }
@@ -2579,6 +2586,7 @@
   function inRoute(id){ return localStorage.getItem(RK + id) != null; }
   function addRoute(d){
     if (!d || !d.id || inRoute(d.id)) return false;
+    routeVer++;
     localStorage.setItem(RK + d.id, '1');
     const ids = routeIds();
     if (ids.indexOf(d.id) < 0) ids.push(d.id);
@@ -2587,18 +2595,21 @@
     return true;
   }
   function removeRoute(id){
+    routeVer++;
     localStorage.removeItem(RK + id);
     writeOrder(readOrder().filter(x => x !== id));
     Sync.routeRemove(id);
     if (!routeIds().length) clearRouteEnd();
   }
   function clearRoute(){
+    routeVer++;
     routeIds().forEach(id => localStorage.removeItem(RK + id));
     writeOrder([]);
     Sync.routeClear();
     clearRouteEnd();
   }
   function saveOrder(ids){
+    routeVer++;
     ids.forEach(id => localStorage.setItem(RK + id, '1'));
     writeOrder(ids);
     Sync.routeOrder(ids);
@@ -2801,6 +2812,7 @@
      돌려주는 값은 지운 기존 동선 개수. */
   function replaceRoute(ids, endPt){
     ids = _normRouteIds(ids);
+    routeVer++;
     const before = routeIds().length;
     routeApplyLocal(ids);            /* 기존 rt:* 키 전부 제거 후 새 id만 저장 */
     writeOrder(ids);
