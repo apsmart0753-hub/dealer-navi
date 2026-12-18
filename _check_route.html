@@ -53,6 +53,12 @@
     try { window.addEventListener('error', function(e){ window.__errs.push('error: ' + (e.message || '')); }, true); } catch(e){}
     try { window.addEventListener('unhandledrejection', function(e){ window.__errs.push('reject: ' + ((e.reason && e.reason.message) || e.reason)); }); } catch(e){}
     try { localStorage.clear(); } catch(e){}
+    window.__lsLog = [];
+    try {
+      var _rm = Storage.prototype.removeItem, _st = Storage.prototype.setItem;
+      Storage.prototype.removeItem = function(k){ window.__lsLog.push('rm:' + k); return _rm.call(this, k); };
+      Storage.prototype.setItem = function(k, v){ window.__lsLog.push('set:' + k + '=' + String(v).slice(0, 60)); return _st.call(this, k, v); };
+    } catch(e){}
     (SETUP.localRoute || []).forEach(function(id){ localStorage.setItem('rt:' + id, '1'); });
     localStorage.setItem('rt:__order', JSON.stringify(SETUP.localRoute || []));
     if ((SETUP.localVisits || []).length) localStorage.setItem('navi:visits', JSON.stringify(SETUP.localVisits));
@@ -193,13 +199,16 @@
     if (addBtn) addBtn.click();
     await sleep(250);
     var modified = lroute(w1);
-    var res2 = await runAi(w1, '카보드 3개 동선 짜줘');
+    var allRtBefore = allRt(w1);
+    w1.__lsLog.length = 0;
+    var res2 = await runAi(w1, '카카드 3개 동선 짜줘'.replace('카카드', '카보드'));
     var newIds2 = lroute(w1);
     out.cases.case2_newRouteReplacesManuallyEditedRoute = {
       addedId: addedId, modifiedCount: modified.length,
       resultHasCleared: new RegExp('이전 동선 ' + modified.length + '곳을 지우고 새 동선 3곳만').test(res2),
-      res2Snippet: String(res2).replace(/\s+/g, ' ').slice(0, 420),
-      newIds2: newIds2, allRtW1: allRt(w1),
+      res2Snippet: String(res2).replace(/\s+/g, ' ').slice(0, 900),
+      newIds2: newIds2, allRtW1: allRt(w1), allRtBefore: allRtBefore,
+      lsLog: w1.__lsLog.slice(-40), writes: w1.__writes.slice(-20), srvNow: srvRoute(w1),
       routeCount3: newIds2.length === 3,
       oldAllGoneLocal: modified.every(function(id){ return newIds2.indexOf(id) < 0; }),
       allSameBranch: true,
