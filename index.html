@@ -699,7 +699,7 @@
             <button type="button" id="aiRun">실행</button>
           </div>
           <div class="aifoot">
-            <span class="ainote">기본 기준 지부: 본사 (41곳) · 지부명(카보드 등) 말하면 그 지부만 · 전체라고 말할 때만 전 지부 · 기준 대리점·지역은 동선에 포함(이미 방문완료면 기준 위치로만) · N개 · 방문완료 대리점은 항상 제외하고 남은 미방문으로만 구성 · 동선에 "OO점 추가"라고 하면 기존 동선에 합쳐 최적 재정렬 · "OO점 3번째로"라고 하면 그 자리에 고정하고 나머지 재배치</span>
+            <span class="ainote">기본 기준 지부: 본사 (41곳) · 지부명(카보드 등) 말하면 그 지부만 · 전체라고 말할 때만 전 지부 · 기준 대리점·지역은 동선에 포함(이미 방문완료면 기준 위치로만) · N개 · 방문완료 대리점은 항상 제외하고 남은 미방문으로만 구성 · 최종 목적지를 "수원", "마지막은 강남 쪽", "고덕자이 말고 천안"처럼 지역으로 말하면 그 주변 미방문 대리점을 마지막 정류장으로 구성 · 새 동선을 요청하면 기존 동선을 지우고 새 동선만 적용 · "OO점 추가"는 기존 동선에 합쳐 최적 재정렬 · "OO점 3번째로"는 그 자리에 고정하고 나머지 재배치</span>
             <a class="ai-prompt" id="aiPrompt" href="prompt:대리점 동선 관리 앱에서 AI 요청사항으로 동선을 짜 줘.">피클에게 보내기</a>
           </div>
         </div>
@@ -1481,6 +1481,165 @@
     });
     return Array.from(hits[0][1]).sort();
   }
+  /* ---------------- 최종 목적지(지역) 해석 ----------------
+     "최종 목적지는 수원", "마지막은 강남 쪽", "고덕자이 말고 천안으로 끝내" 처럼
+     집(고덕자이)이 아닌 지역을 최종 목적지로 말하면, 그 지역을 찾아
+     그 주변의 미방문 대리점이 동선의 마지막 정류장이 되게 한다. */
+  const DEST_PLACES = {
+    '여의도': [37.5219, 126.9245], '강남역': [37.4979, 127.0276], '수원역': [37.2660, 127.0000],
+    '판교역': [37.3948, 127.1112], '동탄역': [37.2000, 127.0950], '서울역': [37.5547, 126.9707],
+    '잠실역': [37.5133, 127.1001], '광화문': [37.5716, 126.9769], '인천공항': [37.4602, 126.4407],
+    '서울숲': [37.5444, 127.0374], '테헤란로': [37.5006, 127.0366], '마곡': [37.5600, 126.8250],
+    '상암': [37.5790, 126.8890], '가산디지털단지': [37.4814, 126.8827], '구로디지털단지': [37.4852, 126.9010]
+  };
+  const DEST_HOME_RE = /^(?:고덕자이|고덕|집|귀가|자택|퇴근)$/;
+  let _REGION_VOCAB = null;
+  function _regionVocab(){
+    if (_REGION_VOCAB) return _REGION_VOCAB;
+    const v = new Set();
+    const add = s => {
+      s = String(s || '').replace(/\s+/g, '');
+      if (s.length >= 2 && s.length <= 8) v.add(s);
+    };
+    for (const r of DEALERS){
+      String(r.area || '').split(/\s+/).forEach(tok => {
+        add(tok);
+        if (/[시군구]$/.test(tok) && tok.length >= 3) add(tok.slice(0, -1));
+      });
+      String(r.addr || '').split(/[\s,()]+/).forEach(tok => {
+        if (/^[가-힣]{2,5}(?:동|읍|면)$/.test(tok)) add(tok);
+        else if (/^[가-힣]{2,6}역$/.test(tok)) add(tok);
+      });
+    }
+    Object.keys(DEST_PLACES).forEach(add);
+    _REGION_VOCAB = Array.from(v).sort((a, b) => (b.length - a.length) || (a < b ? -1 : 1));
+    return _REGION_VOCAB;
+  }
+  /* "천안으로 끝내줘" 같은 꼬리말을 잘라 지역 이름만 남긴다. */
+  function _cleanRegionCandidate(raw){
+    let s = String(raw || '').replace(/["'“”‘’().,!?~:;]/g, ' ').replace(/\s+/g, '');
+    if (!s) return '';
+    for (let k = 0; k < 6; k++){
+      const b = s;
+      s = s.replace(/^(?:오늘|내일|이번|이날|그냥|일단|좀|꼭|동선|코스|일정|경로|마지막|최종|목적지|도착지|지역)/, '');
+      if (s === b) break;
+    }
+    const tail = ['으로해주', '로해주', '으로하면', '로하면', '으로마무리', '로마무리', '으로끝', '로끝', '에서끝',
+      '에서마무리', '으로해', '로해', '으로하', '로하', '으로가', '로가', '으로와', '로와', '으로돌아', '로돌아',
+      '으로설정', '로설정', '으로지정', '로지정', '으로잡', '로잡', '으로선택', '로선택', '까지가서', '까지',
+      '마무리', '끝내', '끝나', '끝', '해줘', '해요', '해라', '해보', '줘', '하자', '가자', '할래', '하고', '해서',
+      '이면', '으면', '으로', '로', '에서', '에', '쪽', '방면', '방향', '근처', '주변', '인근', '근방', '일대', '지역', '일원'];
+    let cut = s.length;
+    for (const w of tail){ const i = s.indexOf(w); if (i > 0 && i < cut) cut = i; }
+    s = s.slice(0, cut);
+    for (let k = 0; k < 3; k++){
+      const b = s;
+      s = s.replace(/(?:으로|로|에서|에|까지|쪽|방면|방향|근처|주변|인근|근방|일대|지역|일원)$/, '');
+      if (s === b) break;
+    }
+    return s;
+  }
+  /* 문장에서 지역 이름(DEALERS 권역·주소 지명·주요 지명)을 찾아낸다. */
+  function _vocabTerm(compact){
+    let term = '', bestLen = 0, bestIdx = -1, termProv = true;
+    for (const v of _regionVocab()){
+      const i = compact.lastIndexOf(v);
+      if (i < 0) continue;
+      const prov = PROVINCE_TOKENS.has(v);
+      const better = !term
+        || v.length > bestLen
+        || (v.length === bestLen && termProv && !prov)
+        || (v.length === bestLen && prov === termProv && i > bestIdx);
+      if (better){ term = v; bestLen = v.length; bestIdx = i; termProv = prov; }
+    }
+    return term;
+  }
+  const DEST_STOPWORDS = ['해서', '하고', '하면', '이면', '으로', '로', '에서', '에', '은', '는', '이', '가', '을', '를',
+    '최종', '마지막', '목적지', '도착지', '끝', '지역', '동선', '코스', '일정', '쪽', '방향', '근처', '주변', '인근',
+    '정도', '쯤', '해줘', '해요', '가자', '하자', '그리고', '오늘', '내일', '이번'];
+  function _parseDestRegion(tt){
+    const tryPick = (raw, strict) => {
+      let compact = String(raw || '').replace(/\s+/g, '').replace(/\d+(?:개|곳|군데|군대)/g, '');
+      if (!compact) return '';
+      compact = compact.replace(/["'“”‘’().,!?~:;]/g, '');
+      if (!compact || /\d/.test(compact)) return '';
+      let term = _vocabTerm(compact);
+      if (!term && !strict) term = _cleanRegionCandidate(compact);
+      if (!term || DEST_HOME_RE.test(term)) return '';
+      if (DEST_STOPWORDS.includes(term)) return '';
+      return term;
+    };
+    let m;
+    /* 1) "고덕자이 말고 천안", "집 대신 수원" */
+    m = tt.match(/(?:고덕자이|고덕|집|귀가|자택|퇴근)(?:가|은|는|이|을|를)?(?:말고|아니라|아니고|아니|대신|빼고|빼|제외하고|제외)(.+)$/);
+    if (m){ const t = tryPick(m[1]); if (t) return t; }
+    /* 2) "최종 목적지는 수원", "목적지: 수원", "도착지 강남", "수원으로 최종 목적지 해서 5곳" */
+    const kwRe = /(?:최종목적지|최종도착지|최종목적|도착지|목적지|종착지|최종장소|최종정류장|최종코스)/;
+    m = tt.match(kwRe);
+    if (m){
+      const after = tt.slice(m.index + m[0].length).replace(/^(?:는|은|가|이|를|을|로|으로|에|에서|도)/, '');
+      if (after){ const t = tryPick(after); if (t) return t; }
+      if (m.index > 0){
+        const before = tt.slice(0, m.index).replace(/(?:까지|으로|로|에서|에|가)$/, '');
+        const t = tryPick(before);
+        if (t) return t;
+      }
+    }
+    /* 3) "마지막은 강남 쪽", "마지막 목적지는 수원" */
+    m = tt.match(/마지막(?:은|는|이|가|을|를|에|으로|로)?(?:도착지|목적지|지점|장소|정류장|코스|곳)?(?:은|는|이|가|을|를|으로|로|에)?(.+)$/);
+    if (m){ const t = tryPick(m[1]); if (t) return t; }
+    /* 4) "끝은 수원", "끝을 수원으로" */
+    m = tt.match(/^끝(?:은|는|이|가|을|를|으로|로|에)(.+)$/);
+    if (m){ const t = tryPick(m[1]); if (t) return t; }
+    /* 5) "천안으로 끝내", "수원에서 마무리", "여의도에서 마무리 4곳" — 지역 이름이 확인될 때만 */
+    m = tt.match(/(.+?)(?:까지|으로|로|에서|에)?(?:가서|가|와서)?(?:끝내|끝나|마무리|종료|끝)(?:줘|요|라|자|주세요)?(.*)$/);
+    if (m){ const t = tryPick(m[1], true); if (t) return t; }
+    return '';
+  }
+  /* 지역 이름 → 좌표·권역. DEALERS의 권역(area)·주소, 주요 지명 좌표를 차례로 본다. */
+  function _resolveDest(region, rows){
+    const reg = String(region || '').replace(/\s+/g, '');
+    if (!reg) return null;
+    let lat = null, lon = null, kind = '', grp = [], matched = [];
+    if (DEST_PLACES[reg]){
+      lat = DEST_PLACES[reg][0]; lon = DEST_PLACES[reg][1]; kind = 'place';
+      grp = rows.filter(r => r.lat != null && r.lon != null && (_km({lat: lat, lon: lon}, r) || 999) <= 6);
+    }
+    if (lat == null){
+      matched = _matchAreas(reg, rows);
+      grp = matched.length ? rows.filter(r => matched.includes(r.area || '')) : [];
+      if (!grp.length){
+        const cands = [reg];
+        const base = reg.replace(/역$/, '');
+        if (base && base !== reg) cands.push(base);
+        if (reg.length >= 4){ cands.push(reg.slice(-3)); cands.push(reg.slice(-2)); }
+        for (const c of cands){
+          if (!c || c.length < 2) continue;
+          const hit = rows.filter(r => (String(r.area || '').replace(/\s+/g, '').includes(c)) || (String(r.addr || '').replace(/\s+/g, '').includes(c)));
+          if (hit.length){ grp = hit; matched = Array.from(new Set(hit.map(r => r.area || '').filter(Boolean))); break; }
+        }
+      }
+      if (grp.length){
+        const c = _centroid(grp);
+        lat = c[0]; lon = c[1]; kind = 'area';
+      }
+    }
+    if (lat == null || lon == null){
+      const pk = Object.keys(DEST_PLACES).find(k => k.includes(reg) || reg.includes(k));
+      if (pk){
+        lat = DEST_PLACES[pk][0]; lon = DEST_PLACES[pk][1]; kind = 'place';
+        grp = rows.filter(r => r.lat != null && r.lon != null && (_km({lat: lat, lon: lon}, r) || 999) <= 6);
+      }
+    }
+    if (lat == null || lon == null) return null;
+    let addr = '';
+    if (kind === 'area'){
+      const areas = Array.from(new Set(grp.map(r => r.area || '').filter(Boolean)));
+      areas.sort((a, b) => (b.length - a.length) || (a < b ? -1 : 1));
+      addr = areas.slice(0, 3).join(' · ');
+    }
+    return {label: reg, region: reg, addr: addr, areas: matched, lat: lat, lon: lon, kind: kind, count: grp.length};
+  }
   function aiPlan(text, rows, visited){
     const t = String(text || '').replace(/\s+/g, ' ').trim();
     const tt = t.replace(/ /g, '');
@@ -1503,6 +1662,8 @@
     const unvisited = ['미방문', '방문안', '안간', '안가본', '아직방문'].some(k => tt.includes(k));
     const byIssued = (tt.includes('발급') && tt.includes('많')) || tt.includes('발급수순') || tt.includes('발급많은순') || tt.includes('실적순');
     const nearWord = ['근처', '주변', '가까운', '인근', '근방', '인접'].some(k => tt.includes(k));
+    const destRegion = _parseDestRegion(tt);
+    const destInfo = destRegion ? _resolveDest(destRegion, rows) : null;
 
     let anchor = null, anchorKind = null, anchorName = null, area = null;
     let branch = (branchScope && branchScope.length === 1) ? branchScope[0] : null;
@@ -1522,7 +1683,9 @@
       anchor = cand[0]; anchorKind = 'dealer'; anchorName = anchor.name;
     }
     if (anchor == null){
-      const matchedAreas = _matchAreas(tt, rows);
+      /* 최종 목적지로 말한 지역은 기준점(출발 주변 기준)과 구분한다. */
+      const ttAnchor = destRegion ? tt.split(destRegion).join('') : tt;
+      const matchedAreas = _matchAreas(ttAnchor, rows);
       if (matchedAreas.length){
         area = matchedAreas.reduce((best, x) => x.length > best.length ? x : best, matchedAreas[0]);
         const grp = rows.filter(r => matchedAreas.includes(r.area || ''));
@@ -1544,6 +1707,11 @@
         cand.sort((a, b) => ((a.lat != null ? 0 : 1) - (b.lat != null ? 0 : 1)) || (activity(b) - activity(a)));
         anchor = cand[0]; anchorKind = 'dealer'; anchorName = anchor.name;
       }
+    }
+    /* 최종 목적지 지역만 말하고 다른 기준점이 없으면 그 지역을 기준점으로 주변 대리점을 고른다. */
+    if (anchor == null && destInfo){
+      anchor = {id: null, name: destInfo.label, lat: destInfo.lat, lon: destInfo.lon, addr: destInfo.addr || destInfo.label};
+      anchorKind = 'dest'; anchorName = destInfo.label;
     }
     if (anchor == null && branchScope){
       const grp = scopeRows.filter(r => r.lat != null && r.lon != null);
@@ -1567,15 +1735,28 @@
        (미션이 끝나 회차가 리셋되면 방문 상태가 풀려 다시 후보에 들어온다.) */
     const visitedInScope = scopeRows.filter(r => visited.has(r.id)).length;
     const anchorVisited = !!(anchorDealer && visited.has(anchorDealer.id));
+    /* 최종 목적지 지역이 있으면 그 주변의 미방문 대리점 하나를 마지막 정류장으로 고정한다. */
+    const allUnvisited = scopeRows.filter(r => !visited.has(r.id) && r.lat != null && r.lon != null);
+    let finalStop = null, finalStopDist = null;
+    if (destInfo && allUnvisited.length){
+      for (const r of allUnvisited){
+        const dk = _km(destInfo, r);
+        if (dk != null && (finalStopDist == null || dk < finalStopDist)){ finalStop = r; finalStopDist = dk; }
+      }
+      if (finalStop) finalStop._destDist = Math.round(finalStopDist * 10) / 10;
+    }
     let cands = scopeRows.slice();
     cands = cands.filter(r => !visited.has(r.id));
     if (anchorDealer) cands = cands.filter(r => r.id !== anchorDealer.id);
+    if (finalStop) cands = cands.filter(r => r.id !== finalStop.id);
     cands = cands.filter(r => r.lat != null && r.lon != null);
     for (const r of cands) r._dist = anchorHas ? _km(anchor, r) : null;
 
     /* 기준 대리점이 이미 방문완료면 동선에는 넣지 않고 기준 위치로만 쓴다. */
     const includeAnchor = !!anchorDealer && !anchorVisited;
-    const otherCount = Math.max(0, count - (includeAnchor ? 1 : 0));
+    const finalIsAnchor = !!(finalStop && anchorDealer && finalStop.id === anchorDealer.id);
+    const finalExtra = (finalStop && !finalIsAnchor) ? 1 : 0;
+    const otherCount = Math.max(0, count - (includeAnchor ? 1 : 0) - finalExtra);
     let pool, sortMode;
     if (byIssued){
       pool = cands.slice();
@@ -1596,13 +1777,22 @@
       }
       sortMode = anchorHas ? 'distance' : 'issued';
     }
-    let chosen = includeAnchor ? pool.slice(0, otherCount) : pool.slice(0, count);
+    let chosen = pool.slice(0, otherCount);
     if (includeAnchor){ anchorDealer._dist = anchorHas ? 0.0 : null; chosen = [anchorDealer].concat(chosen); }
+    if (finalStop && !finalIsAnchor) chosen = chosen.concat([finalStop]);
 
     const places = META.places || {};
     const hq = places.hq || {name: '블라스크 본사'};
     const home = places.home || {name: '고덕자이'};
-    const ordered = chosen.length ? _optimizeOrder(hq, chosen, home) : [];
+    const destActive = !!(destInfo && finalStop);
+    let ordered;
+    if (destActive){
+      /* 마지막 정류장은 최종 목적지 주변 대리점으로 고정하고, 나머지는 본사 출발 → 마지막 정류장 순으로 최적화한다. */
+      const others = chosen.filter(r => r.id !== finalStop.id);
+      ordered = others.length ? _optimizeOrder(hq, others, finalStop).concat([finalStop]) : [finalStop];
+    } else {
+      ordered = chosen.length ? _optimizeOrder(hq, chosen, home) : [];
+    }
     let prev = hq;
     const stops = [];
     let totalKm = 0.0, totalMin = 0;
@@ -1611,15 +1801,30 @@
       if (leg != null){ totalKm += leg; totalMin += legMin || 0; }
       stops.push(_brief(r, {seq: idx + 1,
         distAnchor: r._dist != null ? Math.round(r._dist * 10) / 10 : null,
+        isFinalDest: !!(destActive && r.id === finalStop.id),
+        distDest: (destActive && r.id === finalStop.id) ? finalStop._destDist : null,
         legKm: leg != null ? Math.round(leg * 10) / 10 : null, legMin: legMin}));
       prev = r;
     });
-    const back = ordered.length ? _km(prev, home) : null;
+    const back = (!destActive && ordered.length) ? _km(prev, home) : null;
     const backMin = _minutes(back);
     if (back != null){ totalKm += back; totalMin += backMin || 0; }
+    const endOut = destActive
+      ? {name: (destInfo.label || destRegion) + ' (최종 목적지)', addr: destInfo.addr || '',
+         lat: destInfo.lat, lon: destInfo.lon, kind: 'dest', label: destInfo.label}
+      : {name: home.name, addr: home.addr, lat: home.lat, lon: home.lon, kind: 'home'};
 
     const notes = [];
     if (anchorVisited) notes.push((anchorDealer.name || anchorDealer.id) + '은(는) 이미 방문완료라 동선에는 넣지 않고 기준 위치로만 사용했습니다.');
+    if (destActive){
+      const fd = finalStop._destDist;
+      const nearTxt = (fd != null && fd <= 12)
+        ? '최종 목적지 ' + destInfo.label + ' 주변 미방문 대리점 '
+        : '최종 목적지 ' + destInfo.label + ' 방향에서 가장 가까운 미방문 대리점 ';
+      notes.push(nearTxt + (finalStop.name || finalStop.id) + ((finalStop.area ? '(' + finalStop.area + ')' : '')) + '을(를) 마지막 정류장으로 잡았습니다. (최종 목적지 중심에서 약 ' + (fd != null ? fd : '?') + 'km)');
+    } else if (destRegion && !destInfo){
+      notes.push("최종 목적지 지역 '" + destRegion + "'을(를) 찾지 못해 기본 동선(고덕자이 귀가)으로 구성했습니다.");
+    }
     let shortfall = false;
     if (stops.length && stops.length < count){
       shortfall = true;
@@ -1641,6 +1846,11 @@
       sort: sortMode, byIssued: byIssued, near: nearWord,
       anchorKind: anchorKind, anchorName: anchorName, area: area, branch: branch,
       branchScope: branchScope || [], branchLabel: branchLabel, branchCount: branchCount,
+      dest: destActive ? {label: destInfo.label, addr: destInfo.addr || '', areas: destInfo.areas || [],
+        lat: destInfo.lat, lon: destInfo.lon, kind: destInfo.kind,
+        finalStopId: finalStop.id, finalStopName: finalStop.name || '',
+        finalStopDistKm: finalStop._destDist != null ? finalStop._destDist : null} : null,
+      destRequested: destRegion || null, destUnresolved: !!(destRegion && !destInfo && !destActive),
       matched: pool.length, anchorIncluded: includeAnchor, mode: 'new'
     };
     return {
@@ -1649,7 +1859,7 @@
       anchor: anchor ? {id: anchor.id == null ? null : anchor.id, name: anchorName || '', addr: anchor.addr || '',
         lat: anchor.lat == null ? null : anchor.lat, lon: anchor.lon == null ? null : anchor.lon, kind: anchorKind} : null,
       start: {name: hq.name, addr: hq.addr, lat: hq.lat, lon: hq.lon},
-      end: {name: home.name, addr: home.addr, lat: home.lat, lon: home.lon},
+      end: endOut,
       stops: stops, route: stops.map(x => x.id),
       totalKm: Math.round(totalKm * 10) / 10, totalMin: totalMin,
       backKm: back != null ? Math.round(back * 10) / 10 : null, backMin: backMin,
@@ -1946,8 +2156,10 @@
     const tt = text.replace(/ /g, '');
     const curIds = _normRouteIds(payload.currentRoute);
     const appending = _wantsAppend(tt) && curIds.length > 0;
-    /* 위치 지정(5번째·맨뒤 등) + 대리점명이 함께 있으면 새 동선을 짜지 않고 기존 동선의 순서만 바꾼다. */
-    if (curIds.length >= 2 && _reqPosition(tt, curIds.length) && !NEW_ROUTE_WORDS.some(w => tt.includes(w))){
+    const destPhrase = _parseDestRegion(tt);
+    /* 위치 지정(5번째·맨뒤 등) + 대리점명이 함께 있으면 새 동선을 짜지 않고 기존 동선의 순서만 바꾼다.
+       최종 목적지 지역을 말한 경우("마지막은 강남 쪽" 등)는 순서 변경이 아니라 새 동선 짜기로 간다. */
+    if (curIds.length >= 2 && !destPhrase && _reqPosition(tt, curIds.length) && !NEW_ROUTE_WORDS.some(w => tt.includes(w))){
       const named = _findNamedDealer(text, rows);
       const inBase = !!(named && curIds.indexOf(named.id) >= 0);
       if (named && (inBase || !appending)) return _aiReorder(text, rows, curIds);
@@ -2213,6 +2425,7 @@
       }
       ids.forEach(id => localStorage.setItem(RK + id, '1'));
       writeOrder(ids);
+      if (!ids.length) clearRouteEnd();
     } catch (e) { console.warn('동선 반영 실패', e); }
   }
 
@@ -2377,17 +2590,33 @@
     localStorage.removeItem(RK + id);
     writeOrder(readOrder().filter(x => x !== id));
     Sync.routeRemove(id);
+    if (!routeIds().length) clearRouteEnd();
   }
   function clearRoute(){
     routeIds().forEach(id => localStorage.removeItem(RK + id));
     writeOrder([]);
     Sync.routeClear();
+    clearRouteEnd();
   }
   function saveOrder(ids){
     ids.forEach(id => localStorage.setItem(RK + id, '1'));
     writeOrder(ids);
     Sync.routeOrder(ids);
   }
+  /* AI 동선이 고덕자이 대신 지역을 최종 목적지로 잡았을 때, 동선 탭의 도착지 표시용(이 기기 저장) */
+  const LS_ROUTE_END = 'navi:routeEnd';
+  function readRouteEnd(){
+    const v = lsGet(LS_ROUTE_END, null);
+    return (v && v.lat != null && v.lon != null) ? v : null;
+  }
+  function writeRouteEnd(endPt){
+    if (endPt && endPt.lat != null && endPt.lon != null){
+      lsSet(LS_ROUTE_END, {name: endPt.name || '최종 목적지', addr: endPt.addr || '', label: endPt.label || '', lat: endPt.lat, lon: endPt.lon});
+    } else {
+      try { localStorage.removeItem(LS_ROUTE_END); } catch(e){}
+    }
+  }
+  function clearRouteEnd(){ writeRouteEnd(null); }
 
   /* ---------------- render: dealer card ---------------- */
   function navActs(d, small){
@@ -2548,11 +2777,13 @@
       +   '<div class="top"><b>' + esc(s.name || s.id) + '</b><span class="code">' + esc(s.id || '') + '</span>'
       +     godoTag(s)
       +     (s.branch ? '<span class="br' + (s.branch === '본사' ? ' hq' : '') + '">' + esc(s.branch) + '</span>' : '')
-      +     (s.isNew ? '<span class="newtag">+ 추가</span>' : '') + '</div>'
+      +     (s.isNew ? '<span class="newtag">+ 추가</span>' : '')
+      +     (s.isFinalDest ? '<span class="newtag">최종 목적지</span>' : '') + '</div>'
       +   (s.addr ? '<div class="ad">' + esc(s.addr) + '</div>' : '')
       +   '<div class="nums">'
       +     (s.legKm != null ? '<span class="leg">이전 지점에서 <b>' + s.legKm + 'km</b>' + (s.legMin != null ? ' · 약 ' + s.legMin + '분' : '') + '</span>' : '<span class="leg">거리 미확인</span>')
       +     (s.distAnchor != null ? '<span>기준점에서 <b>' + s.distAnchor + 'km</b></span>' : '')
+      +     (s.distDest != null ? '<span>최종 목적지 쪽 <b>' + s.distDest + 'km</b></span>' : '')
       +   '</div>'
       +   issLine(s)
       +   '<div class="links">' + nav + '</div>'
@@ -2565,19 +2796,22 @@
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  /* 새 AI 결과를 받을 때: 이전에 AI가 넣어 둔 동선이 그대로 남아 있으면 지운다.
-     사용자가 직접 담기/빼기/순서 변경으로 손댄 동선은 건드리지 않는다. */
-  function clearAiRouteIfUntouched(){
-    const applied = state.aiApplied || [];
-    if (!applied.length) return 0;
-    if (!sameIds(routeIds(), applied)){ state.aiApplied = null; return 0; }
-    clearRoute();
+  /* 새 동선(new)을 받을 때: 기존 동선은 이전 AI 동선이든 직접 담은 동선이든 전부 지우고
+     이 기기(localStorage)와 Supabase(navi_route) 모두 새 동선만 남긴다.
+     돌려주는 값은 지운 기존 동선 개수. */
+  function replaceRoute(ids, endPt){
+    ids = _normRouteIds(ids);
+    const before = routeIds().length;
+    routeApplyLocal(ids);            /* 기존 rt:* 키 전부 제거 후 새 id만 저장 */
+    writeOrder(ids);
+    Sync.routeOrder(ids);            /* 서버: 새 id upsert + 목록에 없는 행 전부 삭제 */
     state.route = [];
     state.presetTimes = {};
     activePreset = -1;
+    state.aiApplied = ids.slice();
+    if (endPt) writeRouteEnd(endPt); else clearRouteEnd();
     saveRouteCount();
-    state.aiApplied = null;
-    return applied.length;
+    return before;
   }
   function aiResultHTML(j, opts){
     opts = opts || {};
@@ -2627,9 +2861,12 @@
     } else {
       const bl = p.branchLabel || (p.scope === 'hq' ? '본사' : '전체');
       cond.push('기준 지부: ' + bl + (p.branchCount != null ? ' (' + fmt(p.branchCount) + '곳)' : ''));
-      if (p.anchorName && p.anchorKind !== 'branch') cond.push('기준 ' + p.anchorName + (p.anchorKind === 'dealer' ? '' : '(지역)') + (p.anchorIncluded ? ' 포함' : (p.anchorVisited ? ' (방문완료·기준 위치만)' : '')));
+      const destSameAsAnchor = !!(p.dest && p.anchorKind === 'area' && p.anchorName && String(p.anchorName).replace(/\s+/g, '').includes(p.dest.label));
+      if (p.anchorName && p.anchorKind !== 'branch' && p.anchorKind !== 'dest' && !destSameAsAnchor) cond.push('기준 ' + p.anchorName + (p.anchorKind === 'dealer' ? '' : '(지역)') + (p.anchorIncluded ? ' 포함' : (p.anchorVisited ? ' (방문완료·기준 위치만)' : '')));
       cond.push('방문완료 제외' + (p.visitedInScope ? ' (' + fmt(p.visitedInScope) + '곳)' : ''));
       cond.push(p.sort === 'issued' ? '시공내역서 발급 많은 순' : '기준점에서 가까운 순');
+      if (p.dest) cond.push('최종 목적지 ' + p.dest.label + (p.dest.finalStopName ? ' (마지막 정류장 ' + p.dest.finalStopName + ')' : ''));
+      else if (p.destRequested && p.destUnresolved) cond.push('최종 목적지 “' + p.destRequested + '” 미확인');
       cond.push(p.count + '곳 요청' + (p.shortfall ? ' → 미방문 ' + j.stops.length + '곳만' : ''));
     }
     const pathStops = j.stops.map(s => esc(s.name)).join(' → ');
@@ -2664,9 +2901,11 @@
         ? '✓ 동선 탭에 적용됨 (' + aiIds.length + '곳)'
         : (curN ? '새 동선으로 교체 적용 (기존 ' + fmt(curN) + '곳 삭제)' : '이 동선으로 바로 적용');
       if (appliedNow){
-        applyNote = '<p class="ai-return">✓ 동선 탭에 이 동선 <b>' + aiIds.length + '곳</b>이 그대로 들어가 있습니다.</p>';
+        applyNote = opts.cleared
+          ? '<p class="ai-return">이전 동선 <b>' + fmt(opts.cleared) + '곳</b>을 지우고 새 동선 <b>' + aiIds.length + '곳</b>만 동선 탭에 넣었습니다.</p>'
+          : '<p class="ai-return">✓ 동선 탭에 이 동선 <b>' + aiIds.length + '곳</b>이 그대로 들어가 있습니다.</p>';
       } else if (opts.cleared){
-        applyNote = '<p class="ai-return">이전 AI 동선 <b>' + fmt(opts.cleared) + '곳</b>은 지웠습니다. 아래 버튼을 누르면 이 동선 <b>' + aiIds.length + '곳</b>만 들어갑니다.</p>';
+        applyNote = '<p class="ai-return">이전 동선 <b>' + fmt(opts.cleared) + '곳</b>은 지웠습니다. 아래 버튼을 누르면 이 동선 <b>' + aiIds.length + '곳</b>만 들어갑니다.</p>';
       } else if (curN){
         applyNote = '<p class="ai-return">동선 탭의 기존 <b>' + fmt(curN) + '곳</b>은 모두 지워지고, 이 동선 <b>' + aiIds.length + '곳</b>으로 교체됩니다.</p>';
       }
@@ -2724,8 +2963,14 @@
         body: JSON.stringify({text: text, currentRoute: curIds})
       });
       const hasStops = !!(j.stops && j.stops.length);
-      /* mode 'new'(새 동선)일 때만 이전 AI 동선을 지운다. 'append'(기존 동선에 추가)/'reorder'(순서 변경)면 기존 동선은 그대로 둔다. */
-      const cleared = (j.mode === 'append' || j.mode === 'reorder') ? 0 : (hasStops ? clearAiRouteIfUntouched() : 0);
+      /* 'append'(기존 동선에 추가)/'reorder'(순서 변경)는 기존 동선을 그대로 두고,
+         'new'(새 동선)는 기존 동선(이전 AI 동선·직접 담은 동선 모두)을 이 기기와 Supabase에서
+         전부 지우고 새 동선만 동선 탭에 넣는다. */
+      let cleared = 0;
+      if (j.mode !== 'append' && j.mode !== 'reorder' && hasStops){
+        cleared = replaceRoute((j.route && j.route.length) ? j.route : j.stops.map(s => s.id),
+          (j.end && j.end.kind === 'dest') ? j.end : null);
+      }
       state.ai = j;
       $('#aiResult').innerHTML = aiResultHTML(j, {cleared: cleared});
     } catch (e){
@@ -2746,17 +2991,14 @@
     const isReorder = !!(state.ai && state.ai.mode === 'reorder');
     /* append 결과는 기존 동선을 포함하므로 지우지 않고 그대로 저장한다(기존 동선 100% 유지).
        reorder 결과는 같은 대리점 구성을 새 순서로 저장한다.
-       새 동선(new) 결과만 기존 동선을 완전히 지우고 교체한다. */
+       새 동선(new) 결과는 받을 때 이미 기존 동선을 지우고 동선 탭에 넣어 두었다. */
+    if (!isAppend && !isReorder && sameIds(routeIds(), ids)){ setTab('route'); return; }
     if (isAppend || isReorder){
       saveOrder(ids);
+      state.aiApplied = ids.slice();
     } else {
-      clearRoute();
-      state.route = [];
-      state.presetTimes = {};
-      activePreset = -1;
-      saveOrder(ids);
+      replaceRoute(ids, (state.ai && state.ai.end && state.ai.end.kind === 'dest') ? state.ai.end : null);
     }
-    state.aiApplied = ids.slice();
     saveRouteCount();
     if (!sameIds(routeIds(), ids)){
       toast('동선 저장에 실패했습니다. 다시 시도해 주세요.');
@@ -3328,12 +3570,17 @@
 
   function renderRoute(){
     saveRouteCount();
+    const routeEnd = readRouteEnd();
+    const endLoc = routeEnd
+      ? {name: routeEnd.name, addr: routeEnd.addr || '최종 목적지', lat: routeEnd.lat, lon: routeEnd.lon, exact: 1}
+      : HOME;
+    const endPin = routeEnd ? '도' : '집';
     const head = $('#routeHead');
     head.innerHTML = ''
       + '<div class="endpoint"><span class="pin start">출</span><div class="txt"><b>' + esc(HQ.name) + '</b><span>' + esc(HQ.addr) + '</span></div>'
       +   '<div class="acts">' + navHTML(kakaoRouteFor({name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1}), naverRouteFor({name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1}), {name:HQ.name, lat:HQ.lat, lon:HQ.lon}) + '</div></div>'
-      + '<div class="endpoint"><span class="pin end">집</span><div class="txt"><b>' + esc(HOME.name) + '</b><span>' + esc(HOME.addr) + '</span></div>'
-      +   '<div class="acts">' + navHTML(kakaoRouteFor({name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1}), naverRouteFor({name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1}), {name:HOME.name, lat:HOME.lat, lon:HOME.lon}) + '</div></div>';
+      + '<div class="endpoint"><span class="pin end">' + endPin + '</span><div class="txt"><b>' + esc(endLoc.name) + '</b><span>' + esc(endLoc.addr) + '</span></div>'
+      +   '<div class="acts">' + navHTML(kakaoRouteFor({name:endLoc.name, lat:endLoc.lat, lon:endLoc.lon, exact:1}), naverRouteFor({name:endLoc.name, lat:endLoc.lat, lon:endLoc.lon, exact:1}), {name:endLoc.name, lat:endLoc.lat, lon:endLoc.lon}) + '</div></div>';
 
     $('#presets').innerHTML = DAYS.map((d, i) => {
       return '<button type="button" class="chip day' + (i === activePreset ? ' on' : '') + '" data-day="' + i + '">' + esc(d.day) + '<span class="n">' + d.stops.length + '곳</span></button>';
@@ -3373,11 +3620,11 @@
       const k = km(prev, d); if (k != null){ totalKm += k; totalMin += minutes(k); }
       prev = d;
     });
-    const back = km(prev, HOME); if (back != null){ totalKm += back; totalMin += minutes(back); }
-    html.push('<li class="leg"><div class="rail"><span class="dot" style="background:var(--done);border-color:var(--done);color:#fff">집</span></div>'
+    const back = km(prev, endLoc); if (back != null){ totalKm += back; totalMin += minutes(back); }
+    html.push('<li class="leg"><div class="rail"><span class="dot" style="background:var(--done);border-color:var(--done);color:#fff">' + endPin + '</span></div>'
       + '<div class="leg-body"><div class="leg-meta"><span>' + (back != null ? '약 ' + minutes(back) + '분 · ' + back.toFixed(1) + ' km' : '권역 좌표 없음') + '</span><span class="hrs"></span></div>'
-      + '<div class="leg-card" style="border-style:dashed"><div class="top"><span class="nm">' + esc(HOME.name) + '</span><span class="code">도착</span></div>'
-      + '<div class="ad">' + esc(HOME.addr) + '</div></div></div></li>');
+      + '<div class="leg-card" style="border-style:dashed"><div class="top"><span class="nm">' + esc(endLoc.name) + '</span><span class="code">' + (routeEnd ? '최종 목적지' : '도착') + '</span></div>'
+      + '<div class="ad">' + esc(endLoc.addr) + '</div></div></div></li>');
     legs.innerHTML = html.join('');
 
     const strip = $('#routeTotal');
@@ -3411,9 +3658,10 @@
   function fullRouteLinks(){
     const stops = state.route;
     if (!stops.length || !stops.every(d => d.lat && d.lon && d.exact)) return null;
+    const endLoc = readRouteEnd() || HOME;
     const pts = [{name:HQ.name, lat:HQ.lat, lon:HQ.lon, exact:1}]
       .concat(stops.map(d => ({name:d.name, lat:d.lat, lon:d.lon, exact: d.exact ? 1 : 0})))
-      .concat([{name:HOME.name, lat:HOME.lat, lon:HOME.lon, exact:1}]);
+      .concat([{name:endLoc.name, lat:endLoc.lat, lon:endLoc.lon, exact:1}]);
     /* 카카오맵 앱 스킴은 경유지 최대 5곳까지 (출발 본사 + 경유지 + 도착 고덕자이).
        카카오내비(Kakao.Navi.start)는 경유지 3곳까지라 knChainPt에서 앞 3곳만 넘긴다. */
     const within = stops.length <= 5;
@@ -3535,7 +3783,8 @@
       cycles: readCycles(),
       comments: readComments(),
       route: routeIds(),
-      order: readOrder()
+      order: readOrder(),
+      routeEnd: readRouteEnd()
     };
     const blob = new Blob([JSON.stringify(out, null, 2)], {type: 'application/json'});
     const d = new Date(), pad = n => String(n).padStart(2, '0');
@@ -3560,7 +3809,7 @@
     if (Array.isArray(j.comments)) writeComments(j.comments.filter(c => c && c.id && c.dealerId));
     const ids = Array.isArray(j.route) ? j.route.filter(x => typeof x === 'string')
       : (Array.isArray(j.order) ? j.order.filter(x => typeof x === 'string') : null);
-    if (ids){ clearRoute(); saveOrder(ids); }
+    if (ids){ clearRoute(); saveOrder(ids); if (j.routeEnd && j.routeEnd.lat != null && j.routeEnd.lon != null) writeRouteEnd(j.routeEnd); }
     state.presetTimes = {}; activePreset = -1;
     syncStore();
     Sync.replaceAll();
