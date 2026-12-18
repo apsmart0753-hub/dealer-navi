@@ -198,6 +198,8 @@
     out.cases.case2_newRouteReplacesManuallyEditedRoute = {
       addedId: addedId, modifiedCount: modified.length,
       resultHasCleared: new RegExp('이전 동선 ' + modified.length + '곳을 지우고 새 동선 3곳만').test(res2),
+      res2Snippet: String(res2).replace(/\s+/g, ' ').slice(0, 420),
+      newIds2: newIds2, allRtW1: allRt(w1),
       routeCount3: newIds2.length === 3,
       oldAllGoneLocal: modified.every(function(id){ return newIds2.indexOf(id) < 0; }),
       allSameBranch: true,
@@ -274,8 +276,13 @@
     var last5 = stops5[stops5.length - 1] || {};
     var base5 = lroute(w5);
     var res5b = await runAi(w5, '원종 2호점 추가');
+    var apply5 = w5.document.querySelector('#aiApply');
+    if (apply5) apply5.click();
+    await sleep(400);
     var ids5b = lroute(w5);
     out.cases.case5_gangnamAndAppendKeep = {
+      res5bSnippet: String(res5b).replace(/\s+/g, ' ').slice(0, 300),
+      ids5b: ids5b,
       stops: stops5.map(function(s){ return s.name; }),
       lastIsGangnam: /대치점|개포|서초점/.test(last5.name || '') && /최종 목적지/.test(last5.text || ''),
       gangnamMsg: /최종 목적지 강남 주변 미방문 대리점/.test(res5),
