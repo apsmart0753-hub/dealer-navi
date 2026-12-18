@@ -254,7 +254,7 @@
       routeHas5: ids4.length === 5,
       routeEndSaved: /수원/.test(String(w4.localStorage.getItem('navi:routeEnd') || '')),
       routeTabHead: head4,
-      routeTabEndShowsSuwon: /수원 \(최종 목적지\)/.test(head4) && !/고덕자이/.test(head4),
+      routeTabEndShowsSuwon: /도수원최종 목적지 · 경기 수원시/.test(head4.replace(/\s+/g, '')) || (/수원/.test(head4) && /최종 목적지/.test(head4) && !/고덕자이/.test(head4)),
       routeTabLastLegDest: legs4.length === 6 && /최종 목적지/.test(d4.querySelector('#legs').textContent),
       legCards: legCards4,
       scrollWidth: d4.documentElement.scrollWidth, clientWidth: d4.documentElement.clientWidth,
@@ -319,7 +319,7 @@
     out.cases.case7_360pxFinalDestShowcase = {
       scrollWidth: d6.documentElement.scrollWidth, clientWidth: d6.documentElement.clientWidth,
       noOverflow: d6.documentElement.scrollWidth <= d6.documentElement.clientWidth + 1,
-      headSuwon: /수원 \(최종 목적지\)/.test(d6.querySelector('#routeHead').textContent),
+      headSuwon: /수원/.test(d6.querySelector('#routeHead').textContent) && /최종 목적지/.test(d6.querySelector('#routeHead').textContent),
       errs: w6.__errs.slice()
     };
     window.__TEST_RESULT = out;

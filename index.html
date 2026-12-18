@@ -2622,7 +2622,9 @@
   }
   function writeRouteEnd(endPt){
     if (endPt && endPt.lat != null && endPt.lon != null){
-      lsSet(LS_ROUTE_END, {name: endPt.name || '최종 목적지', addr: endPt.addr || '', label: endPt.label || '', lat: endPt.lat, lon: endPt.lon});
+      /* 도착 카드에는 지역 이름만 크게 쓰고 '최종 목적지' 표시는 아래 줄에 붙인다(360px에서 잘리지 않게). */
+      const nm = endPt.label || String(endPt.name || '최종 목적지').replace(/\s*\(최종 목적지\)\s*$/, '');
+      lsSet(LS_ROUTE_END, {name: nm, addr: endPt.addr || '', label: '최종 목적지', lat: endPt.lat, lon: endPt.lon});
     } else {
       try { localStorage.removeItem(LS_ROUTE_END); } catch(e){}
     }
@@ -3584,7 +3586,8 @@
     saveRouteCount();
     const routeEnd = readRouteEnd();
     const endLoc = routeEnd
-      ? {name: routeEnd.name, addr: routeEnd.addr || '최종 목적지', lat: routeEnd.lat, lon: routeEnd.lon, exact: 1}
+      ? {name: routeEnd.name, addr: (routeEnd.label || '최종 목적지') + (routeEnd.addr ? ' · ' + routeEnd.addr : ''),
+         lat: routeEnd.lat, lon: routeEnd.lon, exact: 1}
       : HOME;
     const endPin = routeEnd ? '도' : '집';
     const head = $('#routeHead');
