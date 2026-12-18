@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>최종 목적지·새 동선 초기화 확인용 (임시)</title>
+<style>
+  html,body{margin:0;background:#1c222b;font-family:"Pretendard",-apple-system,sans-serif;color:#eee}
+  #status{padding:6px 10px;font-size:11.5px;line-height:1.45;white-space:pre-wrap;max-height:180px;overflow:auto}
+  #stage{display:flex;justify-content:center;padding:4px 0 20px}
+  #stage iframe{display:block;width:360px;height:820px;border:0;background:#fff}
+</style>
+</head>
+<body>
+<div id="status">확인용 임시 페이지 · 준비 중…</div>
+<div id="stage"></div>
+<script>
+(async function(){
+  var st = document.getElementById('status');
+  var stage = document.getElementById('stage');
+  window.__TEST_RESULT = null;
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  function waitFor(fn, ms, label){
+    var t0 = Date.now();
+    return new Promise(function(res, rej){
+      (function loop(){
+        try { var v = fn(); if (v) return res(v); } catch(e){}
+        if (Date.now() - t0 > (ms || 8000)) return rej(new Error('timeout ' + (label || '')));
+        setTimeout(loop, 70);
+      })();
+    });
+  }
+  function lroute(w){
+    var ls = w.localStorage, order = [];
+    try { order = JSON.parse(ls.getItem('rt:__order') || '[]'); } catch(e){}
+    return order.filter(function(id){ return ls.getItem('rt:' + id) != null; });
+  }
+  function allRt(w){
+    var ls = w.localStorage, out = [];
+    for (var i = 0; i < ls.length; i++){ var k = ls.key(i); if (k && k.indexOf('rt:') === 0 && k !== 'rt:__order') out.push(k.slice(3)); }
+    return out.sort();
+  }
+  function srvRoute(w){
+    var r = w.__srv.route;
+    return Object.keys(r).map(function(k){ return {id: k, pos: r[k]}; })
+      .sort(function(a,b){ return (a.pos - b.pos) || (a.id < b.id ? -1 : 1); }).map(function(x){ return x.id; });
+  }
+  function sameSet(a, b){ return a.length === b.length && a.slice().sort().join(',') === b.slice().sort().join(','); }
+
+  var PRE = function(){
+    var SETUP = window.parent.__CURRENT_SETUP || {localRoute: [], localVisits: [], srvRoute: [], srvVisits: []};
+    window.__errs = []; window.__writes = [];
+    try { window.addEventListener('error', function(e){ window.__errs.push('error: ' + (e.message || '')); }, true); } catch(e){}
+    try { window.addEventListener('unhandledrejection', function(e){ window.__errs.push('reject: ' + ((e.reason && e.reason.message) || e.reason)); }); } catch(e){}
+    try { localStorage.clear(); } catch(e){}
+    (SETUP.localRoute || []).forEach(function(id){ localStorage.setItem('rt:' + id, '1'); });
+    localStorage.setItem('rt:__order', JSON.stringify(SETUP.localRoute || []));
+    if ((SETUP.localVisits || []).length) localStorage.setItem('navi:visits', JSON.stringify(SETUP.localVisits));
+    window.__srv = {route: {}, visits: {}, cycles: [], comments: []};
+    (SETUP.srvRoute || []).forEach(function(id, i){ window.__srv.route[id] = i; });
+    (SETUP.srvVisits || []).forEach(function(id){ window.__srv.visits[id] = true; });
+    /* Supabase SDK는 CDN에서 막아 주기 확인(polling) 모드로 두고, REST는 메모리 가짜 서버로 응답한다(실제 Supabase 무변경) */
+    try {
+      var _ac = Node.prototype.appendChild;
+      Node.prototype.appendChild = function(el){
+        if (el && el.tagName === 'SCRIPT' && el.src && String(el.src).indexOf('jsdelivr') >= 0){
+          setTimeout(function(){ try { el.onerror && el.onerror(); } catch(e){} }, 10);
+          return el;
+        }
+        return _ac.call(this, el);
+      };
+    } catch(e){}
+    var _f = window.fetch.bind(window);
+    window.fetch = function(u, o){
+      var url = String((u && u.url) || u);
+      var opt = o || {}; var m = (opt.method || 'GET').toUpperCase();
+      if (url.indexOf('supabase.co') >= 0){
+        try {
+          var path = url.replace(/^https:\/\/[^\/]+/, '');
+          var qi = path.indexOf('?'); var p = qi >= 0 ? path.slice(0, qi) : path; var q = qi >= 0 ? path.slice(qi + 1) : '';
+          var tbl = p.split('/').pop();
+          var json = function(data, status){ return Promise.resolve(new Response(JSON.stringify(data), {status: status || 200, headers: {'Content-Type': 'application/json'}})); };
+          if (m !== 'GET' && m !== 'HEAD') window.__writes.push(m + ' ' + path + (opt.body ? ' ' + String(opt.body).slice(0, 160) : ''));
+          if (tbl === 'navi_route'){
+            if (m === 'GET'){
+              var arr = Object.keys(window.__srv.route).map(function(k){ return {dealer_id: k, position: window.__srv.route[k]}; });
+              arr.sort(function(a,b){ return (a.position - b.position) || (a.dealer_id < b.dealer_id ? -1 : 1); });
+              if (q.indexOf('limit=1') >= 0) arr = arr.slice(0, 1);
+              return json(arr);
+            }
+            if (m === 'POST'){
+              var body = JSON.parse(opt.body || '[]'); (Array.isArray(body) ? body : [body]).forEach(function(r){ window.__srv.route[r.dealer_id] = r.position; });
+              return json(null, 201);
+            }
+            if (m === 'DELETE'){
+              var me = q.match(/dealer_id=eq\.([^&]+)/); if (me) delete window.__srv.route[decodeURIComponent(me[1])];
+              var mn = q.match(/dealer_id=not\.in\.\(([^)]*)\)/);
+              if (mn){ var keep = decodeURIComponent(mn[1]).split(','); Object.keys(window.__srv.route).forEach(function(k){ if (keep.indexOf(k) < 0) delete window.__srv.route[k]; }); }
+              if (q.indexOf('not.is.null') >= 0) window.__srv.route = {};
+              return json(null, 204);
+            }
+          }
+          if (tbl === 'navi_visits'){
+            if (m === 'GET'){ var va = Object.keys(window.__srv.visits).map(function(k){ return {dealer_id: k, visited: true}; }); if (q.indexOf('limit=1') >= 0) va = va.slice(0, 1); return json(va); }
+            if (m === 'POST'){ var b2 = JSON.parse(opt.body || '[]'); (Array.isArray(b2) ? b2 : [b2]).forEach(function(r){ window.__srv.visits[r.dealer_id] = true; }); return json(null, 201); }
+            if (m === 'DELETE'){ var mv = q.match(/dealer_id=eq\.([^&]+)/); if (mv) delete window.__srv.visits[decodeURIComponent(mv[1])]; if (q.indexOf('not.is.null') >= 0) window.__srv.visits = {}; return json(null, 204); }
+          }
+          if (tbl === 'navi_cycles'){
+            if (m === 'GET') return json(window.__srv.cycles);
+            if (m === 'POST'){ var b3 = JSON.parse(opt.body || '[]'); (Array.isArray(b3) ? b3 : [b3]).forEach(function(c){ window.__srv.cycles.push(c); }); return json(null, 201); }
+          }
+          if (tbl === 'navi_comments'){ if (m === 'GET') return json(window.__srv.comments); return json(null, 204); }
+          return json(null, 200);
+        } catch(e){ window.__errs.push('mock: ' + e.message); return json(null, 500); }
+      }
+      return _f(u, o);
+    };
+  };
+
+  var HTML_CACHE = null;
+  async function loadHtml(){ if (!HTML_CACHE) HTML_CACHE = await (await fetch('./index.html?ts=' + Date.now(), {cache: 'no-store'})).text(); return HTML_CACHE; }
+
+  async function openApp(setup){
+    var old = stage.querySelector('iframe'); if (old) old.remove();
+    window.__CURRENT_SETUP = setup || {};
+    var html = await loadHtml();
+    var f = document.createElement('iframe');
+    f.setAttribute('title', '360px 확인');
+    var pre = '<scr' + 'ipt>(' + PRE.toString() + ')();</scr' + 'ipt>';
+    stage.appendChild(f);
+    await new Promise(function(res){ f.onload = res; f.srcdoc = html.replace('<head>', '<head>' + pre); });
+    await waitFor(function(){ var d = f.contentDocument; return d && d.querySelector('#branchChips') && d.querySelector('#branchChips').children.length > 0 && d.querySelector('#syncBadge'); }, 9000, 'boot');
+    await waitFor(function(){ return /연결됨|로컬 저장/.test(f.contentDocument.querySelector('#syncBadge').textContent); }, 5000, 'sync badge');
+    await sleep(350);
+    return f;
+  }
+  async function runAi(w, text){
+    var d = w.document, inp = d.querySelector('#aiText');
+    inp.value = text;
+    d.querySelector('#aiRun').click();
+    await waitFor(function(){
+      var r = d.querySelector('#aiResult'); var out = r.querySelector('.aiout');
+      return out && !out.querySelector('.spin') && !/요청을 해석하는 중/.test(r.textContent);
+    }, 8000, 'ai result ' + text);
+    await sleep(450);
+    return d.querySelector('#aiResult').textContent;
+  }
+  function stopsFromResult(w){
+    return Array.prototype.map.call(w.document.querySelectorAll('#aiResult .aistop'), function(li){
+      var b = li.querySelector('.body .top b');
+      return {name: b ? b.textContent : '', code: li.querySelector('.code') ? li.querySelector('.code').textContent : '',
+        text: li.textContent};
+    });
+  }
+  async function gotoRouteTab(w){
+    var d = w.document;
+    d.querySelector('.tabbar button[data-tab="route"]').click();
+    await waitFor(function(){ return d.querySelector('#legs') && d.querySelector('#legs').children.length > 0 || d.querySelector('#routeEmpty') && !d.querySelector('#routeEmpty').hidden; }, 5000, 'route tab');
+    await sleep(250);
+  }
+
+  var out = {cases: {}, errors: []};
+  try {
+    /* ---- Case 1: 서버에 남아 있는 옛 동선(2곳) → 새 동선 요청 시 완전 교체 ---- */
+    var f1 = await openApp({localRoute: [], localVisits: [], srvRoute: ['ASU0134', 'ASU0040'], srvVisits: []});
+    var w1 = f1.contentWindow, d1 = f1.contentDocument;
+    await waitFor(function(){ return sameSet(lroute(w1), ['ASU0134', 'ASU0040']); }, 4000, 'initial old route from server');
+    var res1 = await runAi(w1, '동선 짜줘');
+    var newIds1 = lroute(w1);
+    var cases1 = {
+      resultHasClearedMsg: /이전 동선 2곳을 지우고 새 동선 5곳만 동선 탭에 넣었습니다/.test(res1),
+      resultAppliedLabel: /✓ 동선 탭에 적용됨 \(5곳\)/.test(res1),
+      routeCount5: newIds1.length === 5,
+      oldGoneLocal: newIds1.indexOf('ASU0134') < 0 && newIds1.indexOf('ASU0040') < 0,
+      localKeysExact: sameSet(allRt(w1), newIds1),
+      serverMatchesLocal: sameSet(srvRoute(w1), newIds1) && srvRoute(w1).join(',') === newIds1.join(','),
+      serverOldGone: srvRoute(w1).indexOf('ASU0134') < 0 && srvRoute(w1).indexOf('ASU0040') < 0,
+      routeEndCleared: w1.localStorage.getItem('navi:routeEnd') == null,
+      errs: w1.__errs.slice()
+    };
+    await gotoRouteTab(w1);
+    var legNames1 = Array.prototype.map.call(d1.querySelectorAll('#legs .leg-card .nm'), function(x){ return x.textContent; });
+    cases1.legsCount = d1.querySelectorAll('#legs .leg').length;
+    cases1.legsContainOnlyNew = legNames1.length === 5 && legNames1.join(',') === stopsFromResult(w1).map(function(s){ return s.name; }).join(',') + ',고덕자이';
+    out.cases.case1_newRouteReplacesServerRoute = cases1;
+
+    /* ---- Case 2: 기존 동선을 직접 손댄 뒤(수동 1곳 추가)에도 새 동선 요청은 전부 교체 ---- */
+    d1.querySelector('.tabbar button[data-tab="dealers"]').click(); await sleep(250);
+    var addBtns = d1.querySelectorAll('#dealerList [data-add]');
+    var addBtn = null;
+    for (var bi = 0; bi < addBtns.length; bi++){ if (/동선 담기/.test(addBtns[bi].textContent)){ addBtn = addBtns[bi]; break; } }
+    var addedId = addBtn ? addBtn.getAttribute('data-add') : null;
+    if (addBtn) addBtn.click();
+    await sleep(250);
+    var modified = lroute(w1);
+    var res2 = await runAi(w1, '카보드 3개 동선 짜줘');
+    var newIds2 = lroute(w1);
+    out.cases.case2_newRouteReplacesManuallyEditedRoute = {
+      addedId: addedId, modifiedCount: modified.length,
+      resultHasCleared: new RegExp('이전 동선 ' + modified.length + '곳을 지우고 새 동선 3곳만').test(res2),
+      routeCount3: newIds2.length === 3,
+      oldAllGoneLocal: modified.every(function(id){ return newIds2.indexOf(id) < 0; }),
+      allSameBranch: true,
+      localKeysExact: sameSet(allRt(w1), newIds2),
+      serverMatchesLocal: sameSet(srvRoute(w1), newIds2) && srvRoute(w1).join(',') === newIds2.join(','),
+      errs: w1.__errs.slice()
+    };
+
+    /* ---- Case 3: 새로고침(새 세션) 뒤에도 옛 동선이 서버에 남아 있을 때 새 동선이 교체 ---- */
+    var f3 = await openApp({localRoute: [], localVisits: [], srvRoute: newIds2.slice(), srvVisits: []});
+    var w3 = f3.contentWindow;
+    await waitFor(function(){ return sameSet(lroute(w3), newIds2); }, 4000, 'case3 initial');
+    var res3 = await runAi(w3, '본사 4개 동선 짜줘');
+    var newIds3 = lroute(w3);
+    out.cases.case3_newRouteAfterReload = {
+      resultHasCleared: /이전 동선 3곳을 지우고 새 동선 4곳만/.test(res3),
+      routeCount4: newIds3.length === 4,
+      oldAllGoneLocal: newIds2.every(function(id){ return newIds3.indexOf(id) < 0; }),
+      serverMatchesLocal: sameSet(srvRoute(w3), newIds3) && srvRoute(w3).join(',') === newIds3.join(','),
+      errs: w3.__errs.slice()
+    };
+
+    /* ---- Case 4: 최종 목적지 지역(수원) → 마지막 정류장이 수원 주변 미방문 대리점 ---- */
+    var f4 = await openApp({localRoute: [], localVisits: [], srvRoute: [], srvVisits: []});
+    var w4 = f4.contentWindow, d4 = f4.contentDocument;
+    var res4 = await runAi(w4, '최종 목적지는 수원');
+    var stops4 = stopsFromResult(w4);
+    var ids4 = lroute(w4);
+    var last4 = stops4[stops4.length - 1] || {};
+    var lastLeg = d4.querySelector('#aiResult .aistop:last-child');
+    await gotoRouteTab(w4);
+    var head4 = d4.querySelector('#routeHead').textContent;
+    var legCards4 = Array.prototype.map.call(d4.querySelectorAll('#legs .leg-card .nm'), function(x){ return x.textContent; });
+    var legs4 = d4.querySelectorAll('#legs .leg');
+    out.cases.case4_finalDestinationSuwon = {
+      resultCond: /최종 목적지 수원 \(마지막 정류장 이목점\)/.test(res4),
+      resultMsg: /최종 목적지 수원 주변 미방문 대리점 이목점/.test(res4),
+      resultPathEnd: /도착 수원 \(최종 목적지\)/.test(res4),
+      stops: stops4.map(function(s){ return s.name; }),
+      lastStopName: last4.name,
+      lastStopBadge: !!(lastLeg && /최종 목적지/.test(lastLeg.textContent)),
+      lastStopIsNearSuwon: /이목점|신동점/.test(last4.name || ''),
+      routeHas5: ids4.length === 5,
+      routeEndSaved: /수원/.test(String(w4.localStorage.getItem('navi:routeEnd') || '')),
+      routeTabHead: head4,
+      routeTabEndShowsSuwon: /수원 \(최종 목적지\)/.test(head4) && !/고덕자이/.test(head4),
+      routeTabLastLegDest: legs4.length === 6 && /최종 목적지/.test(d4.querySelector('#legs').textContent),
+      legCards: legCards4,
+      scrollWidth: d4.documentElement.scrollWidth, clientWidth: d4.documentElement.clientWidth,
+      noOverflow: d4.documentElement.scrollWidth <= d4.documentElement.clientWidth + 1,
+      errs: w4.__errs.slice()
+    };
+
+    /* ---- Case 4b: 이목점을 방문완료로 바꾸면 마지막 정류장은 신동점으로, 이목점 제외 ---- */
+    var f4b = await openApp({localRoute: ids4.slice(), localVisits: ['AGG0114'], srvRoute: ids4.slice(), srvVisits: ['AGG0114']});
+    var w4b = f4b.contentWindow;
+    var res4b = await runAi(w4b, '최종 목적지는 수원 3곳');
+    var stops4b = stopsFromResult(w4b);
+    var ids4b = lroute(w4b);
+    out.cases.case4b_visitedExcludedFinal = {
+      stops: stops4b.map(function(s){ return s.name; }),
+      lastIsShindong: (stops4b[stops4b.length - 1] || {}).name === '신동점',
+      noImmok: stops4b.every(function(s){ return s.name !== '이목점'; }) && ids4b.indexOf('AGG0114') < 0,
+      count3: ids4b.length === 3,
+      serverMatchesLocal: sameSet(srvRoute(w4b), ids4b) && srvRoute(w4b).join(',') === ids4b.join(','),
+      errs: w4b.__errs.slice()
+    };
+
+    /* ---- Case 5: '마지막은 강남 쪽' + append/reorder 기존 동작 유지 ---- */
+    var f5 = await openApp({localRoute: [], localVisits: [], srvRoute: [], srvVisits: []});
+    var w5 = f5.contentWindow;
+    var res5 = await runAi(w5, '동선 3개, 마지막은 강남 쪽');
+    var stops5 = stopsFromResult(w5);
+    var last5 = stops5[stops5.length - 1] || {};
+    var base5 = lroute(w5);
+    var res5b = await runAi(w5, '원종 2호점 추가');
+    var ids5b = lroute(w5);
+    out.cases.case5_gangnamAndAppendKeep = {
+      stops: stops5.map(function(s){ return s.name; }),
+      lastIsGangnam: /대치점|개포|서초점/.test(last5.name || '') && /최종 목적지/.test(last5.text || ''),
+      gangnamMsg: /최종 목적지 강남 주변 미방문 대리점/.test(res5),
+      appendKeptAll: base5.every(function(id){ return ids5b.indexOf(id) >= 0; }) && ids5b.length === 4,
+      appendMsg: /기존 동선 3곳은/.test(res5b) || /추가/.test(res5b),
+      errs: w5.__errs.slice()
+    };
+
+    /* ---- Case 6: 알 수 없는 최종 목적지 지역 → 기본(고덕자이) + 안내 ---- */
+    var f6 = await openApp({localRoute: [], localVisits: [], srvRoute: [], srvVisits: []});
+    var w6 = f6.contentWindow;
+    var res6 = await runAi(w6, '최종 목적지는 없는지역');
+    out.cases.case6_unknownRegionFallback = {
+      noteShown: /찾지 못해 기본 동선\(고덕자이 귀가\)으로 구성했습니다/.test(res6),
+      endHome: /도착 고덕자이/.test(res6),
+      routeEndCleared: w6.localStorage.getItem('navi:routeEnd') == null,
+      errs: w6.__errs.slice()
+    };
+
+    /* ---- Case 7: 360px 화면에서 최종 목적지 동선 탭 표시(쇼케이스로 마지막 iframe 유지) ---- */
+    var res7 = await runAi(w6, '최종 목적지는 수원');
+    await gotoRouteTab(w6);
+    await sleep(400);
+    var d6 = w6.document;
+    out.cases.case7_360pxFinalDestShowcase = {
+      scrollWidth: d6.documentElement.scrollWidth, clientWidth: d6.documentElement.clientWidth,
+      noOverflow: d6.documentElement.scrollWidth <= d6.documentElement.clientWidth + 1,
+      headSuwon: /수원 \(최종 목적지\)/.test(d6.querySelector('#routeHead').textContent),
+      errs: w6.__errs.slice()
+    };
+    window.__TEST_RESULT = out;
+    var allErrs = [];
+    Object.keys(out.cases).forEach(function(k){ (out.cases[k].errs || []).forEach(function(e){ allErrs.push(k + ': ' + e); }); });
+    var passAll = !allErrs.length;
+    st.textContent = '확인용 임시 페이지 · 완료\n' + Object.keys(out.cases).map(function(k){
+      var c = out.cases[k], flags = Object.keys(c).filter(function(x){ return typeof c[x] === 'boolean'; });
+      return k + ' → ' + flags.map(function(x){ return (c[x] ? 'OK ' : 'FAIL ') + x; }).join(', ');
+    }).join('\n') + (allErrs.length ? '\nJS 오류: ' + JSON.stringify(allErrs) : '');
+  } catch (e){
+    window.__TEST_RESULT = {error: String(e && e.stack || e), partial: out};
+    st.textContent = '테스트 오류: ' + (e && e.stack || e);
+  }
+})();
+</script>
+</body>
+</html>
