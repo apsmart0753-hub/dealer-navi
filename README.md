@@ -19,3 +19,4 @@
 - **새 동선**을 요청하면 이전 AI 동선뿐 아니라 직접 담아 둔 동선까지 이 기기(localStorage)와 Supabase(`navi_route`)에서 모두 지우고 새 동선만 동선 탭에 넣습니다. "OO점 추가"·"OO점 3번째로" 같은 추가·순서 변경은 기존 동선을 그대로 유지합니다.
 - 기록 탭에서 JSON 백업 내보내기/불러오기를 할 수 있습니다.
 - 카카오·네이버 버튼은 앱 스킴(`kakaomap://`, `nmap://`)을 먼저 시도하고, 앱이 없으면 공식 웹 지도로 연결됩니다.
+- **카카오 버튼**은 카카오내비 앱(`com.locnall.KimGiSa`)으로 길안내를 시작합니다. Android는 카카오 JS SDK 2.8.5의 `Kakao.Navi.start`가 보내는 것과 같은 파라미터에 `package=com.locnall.KimGiSa`를 지정한 `intent:` 주소(`kakaonavi-sdk://navigate`, 패키지 지정)를 클릭 처리 안에서 동기로 열고, iOS는 `Kakao.Navi.start`를 씁니다. 경유지는 최대 3곳까지 넘기고 그보다 많으면 토스트로 알립니다. 1.2초 안에 카카오내비 앱으로 화면이 넘어가지 않으면 Android Auto 내비게이션 인텐트(`androidx.car.app.action.NAVIGATE` + `geo:`)를 한 번 더 시도하고, 그래도 안 되면 토스트로 알려 줍니다.

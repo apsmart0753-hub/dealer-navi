@@ -977,11 +977,22 @@
     }
     return {href: r.web || '', attr: ' data-scheme="' + esc(r.scheme || '') + '"'};
   }
-  /* ---- 카카오내비 앱 직접 실행 (Kakao JS SDK · Kakao.Navi.start) ----
+  /* ---- 카카오내비 앱 직접 실행 (카카오내비 앱 com.locnall.KimGiSa · 길안내 시작) ----
      카카오맵 웹/앱이 아니라 카카오내비 앱(com.locnall.KimGiSa)을 바로 띄우고 길 안내를 시작한다.
-     Kakao.Navi.start는 모바일에서만 동작하므로, 폰이 아니거나 SDK가 없으면 기존 지도 링크로 폴백한다.
+     - 사용자 탭(click) 처리 안에서 동기로 앱 실행(intent)을 열어야 모바일 Chrome이 막지 않는다.
+     - 카카오 JS SDK 2.8.5의 Kakao.Navi.start가 만드는 주소는
+       intent:kakaonavi-sdk://navigate?… #Intent;S.browser_fallback_url=…;end; 로 package를 지정하지 않는다.
+       그래서 Android에서는 SDK와 같은 파라미터에 package=com.locnall.KimGiSa 를 더한 intent:// 를 직접 연다
+       (SDK가 없거나 실패해도 카카오맵 intent로 새지 않는다). iOS 등은 기존처럼 Kakao.Navi.start를 쓴다.
+     - 1.2초 안에 카카오내비 앱으로 화면이 넘어가지 않으면(탭이 계속 보이면)
+       안드로이드 오토(차량 화면) 기본 내비게이션 인텐트(androidx.car.app.action.NAVIGATE + geo:)를
+       한 번 더 시도하고, 그래도 안 되면 토스트로 알린다.
      경유지는 SDK 한도가 3곳이라 그보다 많으면 앞 3곳만 넘기고 화면에 알린다. */
   const KNAVI_MAX_VIA = 3;
+  const KNAVI_APP_PKG = 'com.locnall.KimGiSa';        /* 카카오내비 앱 패키지 */
+  const KNAVI_SCHEME = 'kakaonavi-sdk';
+  const KNAVI_LAUNCH_URL = 'https://kakaonavi.kakao.com/launch/index.do';
+  const KAKAO_JS_KEY = '84c5717f638096113d1ed1d35bed8335';
   function isMobileDevice(){
     return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
   }
@@ -1020,6 +1031,91 @@
     if (!from.lat || !from.lon || !to.lat || !to.lon) return null;
     return {name: to.name, lat: to.lat, lon: to.lon, from: from, vias: pts.slice(1, -1)};
   }
+  /* Kakao JS SDK 2.8.5가 Kakao.Navi.start에서 보내는 것과 같은 쿼리 문자열
+     (appkey · apiver · extras.KA · param{destination, option, via_list}). */
+  function kakaoAgent(){
+    try {
+      const lang = navigator.userLanguage || navigator.language || 'ko';
+      const dev = String(navigator.platform || '').replace(/ /g, '_');
+      const origin = encodeURIComponent(location.protocol + '//' + location.hostname + (location.port ? ':' + location.port : ''));
+      return 'sdk/2.8.5 os/javascript sdk_type/javascript lang/' + lang + ' device/' + dev + ' origin/' + origin + ' app_key/' + KAKAO_JS_KEY;
+    } catch (e) {
+      return 'sdk/2.8.5 os/javascript sdk_type/javascript app_key/' + KAKAO_JS_KEY;
+    }
+  }
+  function knQuery(opt){
+    const dest = {name: opt.name, x: opt.x, y: opt.y};
+    const option = {coord_type: opt.coordType || 'wgs84', vehicle_type: (opt.vehicleType == null ? 1 : opt.vehicleType),
+                    rpoption: (opt.rpOption == null ? 100 : opt.rpOption), route_info: !!opt.routeInfo};
+    if (opt.sX != null && opt.sY != null){ option.s_x = opt.sX; option.s_y = opt.sY; }
+    if (opt.sAngle != null) option.s_angle = opt.sAngle;
+    if (opt.returnUri != null) option.return_uri = opt.returnUri;
+    const param = {destination: dest, option: option};
+    if (opt.viaPoints && opt.viaPoints.length) param.via_list = opt.viaPoints.map(v => ({name: v.name, x: v.x, y: v.y}));
+    const payload = {appkey: KAKAO_JS_KEY, apiver: '1.0', extras: {KA: kakaoAgent()}, param: param};
+    return Object.keys(payload).map(k => {
+      const v = payload[k];
+      return encodeURIComponent(k) + '=' + encodeURIComponent(v && typeof v === 'object' ? JSON.stringify(v) : v);
+    }).join('&');
+  }
+  /* 카카오내비 앱(com.locnall.KimGiSa)을 패키지까지 지정해 여는 intent:// 주소.
+     파라미터는 Kakao JS SDK 2.8.5의 Kakao.Navi.start와 같고, #Intent; 에 package만 더한다. */
+  function knIntentUrl(opt){
+    const qs = knQuery(opt);
+    if (!qs) return '';
+    const fallback = KNAVI_LAUNCH_URL + '?' + qs;
+    return 'intent:' + KNAVI_SCHEME + '://navigate?' + qs + '#Intent;package=' + KNAVI_APP_PKG
+      + ';S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end;';
+  }
+  /* Android Auto(차량 화면) 기본 내비게이션 앱에 길안내를 요청하는 표준 인텐트.
+     action=androidx.car.app.action.NAVIGATE · data=geo:위도,경도?q=이름 (Android for Cars 문서).
+     Android Auto가 연결돼 있으면 마지막으로 쓰던 내비게이션 앱(카카오내비 등)이 차량 화면에서 이 인텐트를 받는다.
+     앱을 지정(package)하지 않아야 Android Auto가 고른 내비 앱으로 간다. */
+  function aaNaviIntentUrl(s){
+    if (!s || !s.x || !s.y) return '';
+    const q = encodeURIComponent(s.n || '목적지');
+    return 'intent:geo:' + s.y + ',' + s.x + '?q=' + q + '#Intent;action=androidx.car.app.action.NAVIGATE;end;';
+  }
+  let _knWatchTimer = 0, _knWatchVis = null;
+  function disarmKnWatch(){
+    if (_knWatchTimer){ clearTimeout(_knWatchTimer); _knWatchTimer = 0; }
+    if (_knWatchVis){ document.removeEventListener('visibilitychange', _knWatchVis); _knWatchVis = null; }
+  }
+  /* 카카오 버튼을 누른 뒤 1.2초 안에 앱으로 화면이 넘어가지 않으면(= 탭이 계속 보이면)
+     안드로이드 오토 내비게이션 인텐트를 한 번 더 시도하고, 1.5초 뒤에도 그대로면 토스트로 알린다. */
+  function watchKakaoNaviLaunch(s){
+    disarmKnWatch();
+    let left = false;
+    const onVis = () => { if (document.hidden){ left = true; disarmKnWatch(); } };
+    document.addEventListener('visibilitychange', onVis);
+    _knWatchVis = onVis;
+    _knWatchTimer = setTimeout(() => {
+      if (left || document.hidden || document.visibilityState !== 'visible'){ disarmKnWatch(); return; }
+      const aa = aaNaviIntentUrl(s);
+      if (aa){ try { window.location.href = aa; } catch (e) {} }
+      _knWatchTimer = setTimeout(() => {
+        if (left || document.hidden || document.visibilityState !== 'visible'){ disarmKnWatch(); return; }
+        disarmKnWatch();
+        toast('카카오내비 앱이 열리지 않았어요. Chrome에서 연 주소인지, 카카오내비 앱이 설치돼 있는지 확인해 주세요.', 5200);
+      }, 1500);
+    }, 1200);
+  }
+  /* 카카오 버튼 → 카카오내비 앱 길안내 시작. 하나도 못 보내면 false (아래 기존 링크 동작으로 폴백) */
+  function launchKakaoNavi(s, opt){
+    let sent = false;
+    if (isAndroid){
+      const url = knIntentUrl(opt);
+      if (url){ window.location.href = url; sent = true; }
+    }
+    if (!sent && kakaoNaviReady()){
+      try { Kakao.Navi.start(opt); sent = true; } catch (err) { sent = false; }
+    }
+    if (!sent) return false;
+    const v = (s && Array.isArray(s.v)) ? s.v : [];
+    if (v.length > KNAVI_MAX_VIA) toast('경유지 ' + v.length + '곳 중 앞 ' + KNAVI_MAX_VIA + '곳만 카카오내비로 넘겼습니다. 나머지는 카카오맵 동선에서 확인하세요.', 3600);
+    if (isAndroid) watchKakaoNaviLaunch(s);
+    return true;
+  }
   function navAnchor(cls, label, r, pt){
     if (!r) return '';
     const h = navHrefAttr(r);
@@ -1054,18 +1150,13 @@
     }
   }
   document.addEventListener('click', e => {
-    /* 카카오 버튼 + 폰 + SDK 준비됨 → 카카오내비 앱으로 길 안내 시작 (아니면 아래 기존 링크 동작으로 폴백) */
+    /* 카카오 버튼 + 폰 → 카카오내비 앱으로 길 안내 시작 (실패하면 아래 기존 링크 동작으로 폴백) */
     const kn = e.target && e.target.closest ? e.target.closest('a[data-kn]') : null;
-    if (kn && isMobileDevice() && kakaoNaviReady()){
+    if (kn && isMobileDevice()){
       const s = knPoint(kn), opt = knOptions(s);
-      if (opt){
-        try {
-          Kakao.Navi.start(opt);
-          e.preventDefault();
-          const extra = (s.v || []).length - KNAVI_MAX_VIA;
-          if (extra > 0) toast('경유지 ' + s.v.length + '곳 중 앞 ' + KNAVI_MAX_VIA + '곳만 카카오내비로 넘겼습니다. 나머지는 카카오맵 동선에서 확인하세요.', 3600);
-          return;
-        } catch (err) { /* 실행 실패 시 아래 폴백(지도 링크)으로 진행 */ }
+      if (opt && launchKakaoNavi(s, opt)){
+        e.preventDefault();
+        return;
       }
     }
     const a = e.target && e.target.closest ? e.target.closest('a[data-scheme],a[data-intent]') : null;
