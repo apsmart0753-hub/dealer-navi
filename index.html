@@ -871,8 +871,9 @@
   /* ---------------- navigation links ----------------
      Android는 intent:// 로 카카오맵·네이버지도 앱에 직행하고(설치 안 됐으면 S.browser_fallback_url),
      iOS·PC는 kakaomap:// · nmap:// 앱 스킴을 시도한 뒤 700ms 안에 안 넘어가면 HTTPS로 폴백한다.
-     「오토내비」 버튼(Android)은 안드로이드 오토 표준 내비게이션 인텐트(androidx.car.app.action.NAVIGATE + geo:)를
-     클릭 즉시 동기로 열어 차량 화면 내비 앱으로 바로 보낸다(한 곳 목적지). iOS·PC는 구글지도 길찾기로 연결한다. */
+     「오토내비」·「차량 내비(오토)」 버튼(Android)은 클릭 즉시 ACTION_VIEW + CATEGORY_BROWSABLE 인텐트로
+     카카오내비 앱(com.locnall.KimGiSa)을 바로 열어 한 곳 목적지 길안내를 시작한다(아래 aaNaviIntentUrl).
+     iOS·PC는 구글지도 길찾기로 연결한다. */
   const APP_URL = 'https://apsmart0753-hub.github.io/dealer-navi/';
   const EXT = ' target="_blank" rel="noopener"';
   const isAndroid = /Android/i.test(navigator.userAgent);
@@ -959,42 +960,28 @@
     const q = p.addr || p.name || '';
     return q ? 'https://www.google.com/maps/search/?api=1&query=' + enc(q) : '';
   }
-  /* 안드로이드 오토(차량 화면) 표준 내비게이션 인텐트 주소 (Android for Cars 문서).
-     action=androidx.car.app.action.NAVIGATE · data=geo:위도,경도?q=목적지이름 (좌표가 없으면 geo:0,0?q=주소·이름).
-     - 표준 사양상 목적지 1곳만 넘긴다(다중 경유지는 지원하지 않음). 경유지 여러 곳은 「카카오」(폰 카카오내비, 최대 3곳)로.
-     - package 를 넣지 않아야 Android Auto 가 차량 화면에서 최근/기본으로 쓰는 내비 앱(카카오내비·티맵 등)이 이 인텐트를 받는다.
-     - Chrome intent: 문법 — 'intent:geo:...' 처럼 스킴이 붙은 uri 를 그대로 적는다. AOSP Intent.parseUri 는
-       'intent:' 뒤 데이터가 이미 'geo:' 로 시작하면 그걸 스킴으로 읽으므로 scheme=geo; 를 또 넣으면 data 가
-       'geo:geo:...' 가 되어 깨진다 → 넣지 않는다.
-     - q= 는 공식 문서의 '목적지 이름/주소' 형식(encodeURIComponent). geo: 부분이 좌표를 이미 나른다.
-     - S.browser_fallback_url: 받을 앱이 없을 때만 Chrome 이 여는 구글지도 길찾기(앱이 받으면 전달되지 않는다). */
-  const AA_NAV_ACTION = 'androidx.car.app.action.NAVIGATE';
-  function aaNaviIntentUrl(p){
-    if (!p) return '';
-    const hasC = !!(p.lat && p.lon);
-    const q = String(hasC ? (p.name || p.addr || '') : (p.addr || p.name || '')).trim();
-    if (!hasC && !q) return '';
-    const data = hasC ? ('geo:' + p.lat + ',' + p.lon + (q ? '?q=' + enc(q) : '')) : ('geo:0,0?q=' + enc(q));
-    const fb = mapsDirWeb(p);
-    return 'intent:' + data + '#Intent;action=' + AA_NAV_ACTION
-      + (fb ? ';S.browser_fallback_url=' + encodeURIComponent(fb) : '') + ';end;';
-  }
-  /* 「오토내비」 버튼 — Android는 클릭 즉시(동기) 안드로이드 오토 표준 내비 인텐트(NAVIGATE)로 차량 화면 내비 앱에
-     한 곳을 넘긴다. iOS·PC는 구글지도 길찾기로 연결한다. opt: {id, extraCls, title, text}
-     a href 를 클릭 처리로 가로채지 않고 그대로 두어 Chrome 이 네이티브로 intent: 를 처리하게 한다. */
+  /* 「오토내비」·「차량 내비(오토)」 버튼 — Android는 클릭 즉시(동기) 카카오내비 앱(com.locnall.KimGiSa)으로
+     한 곳 목적지 길안내를 여는 intent 주소(aaNaviIntentUrl)를 연다. iOS·PC는 구글지도 길찾기로 연결한다.
+     좌표가 없는 대리점은 카카오내비에 넘길 좌표가 없어 구글지도 검색으로 폴백한다.
+     opt: {id, extraCls, title, text}. a href 를 클릭 처리로 가로채지 않고 그대로 두어 Chrome 이 네이티브로
+     intent: 를 처리하게 한다. */
   function navGeoAnchor(p, label, opt){
     if (!p) return '';
     opt = opt || {};
     const cls = 'act g' + (opt.extraCls ? ' ' + opt.extraCls : '');
     const id = opt.id ? ' id="' + esc(opt.id) + '"' : '';
-    const title = ' title="' + esc(opt.title || (isAndroid ? '안드로이드 오토 차량 내비로 바로 길안내 (한 곳 목적지)' : '구글지도 길찾기')) + '"';
     const txt = opt.text || label || (isAndroid ? '오토내비' : '내비');
     if (isAndroid){
       const it = aaNaviIntentUrl(p);
-      if (it) return '<a class="' + cls + '"' + id + ' href="' + esc(it) + '"' + title + '>' + txt + '</a>';
+      if (it){
+        const title = ' title="' + esc(opt.title || '카카오내비 앱으로 바로 길안내 (한 곳 목적지)') + '"';
+        return '<a class="' + cls + '"' + id + ' href="' + esc(it) + '"' + title + '>' + txt + '</a>';
+      }
     }
     const web = mapsDirWeb(p);
     if (!web) return '';
+    const wt = (!isAndroid && opt.title) ? opt.title : (isAndroid ? '구글지도에서 찾기 (좌표 없음)' : '구글지도 길찾기');
+    const title = ' title="' + esc(wt) + '"';
     return '<a class="' + cls + '"' + id + ' href="' + esc(web) + '"' + title + EXT + '>' + txt + '</a>';
   }
   /* 링크에 걸 href·실행 속성 — Android는 intent:// 직행(타이머 폴백 없음) */
@@ -1013,10 +1000,9 @@
        intent:kakaonavi-sdk://navigate?… #Intent;S.browser_fallback_url=…;end; 로 package를 지정하지 않는다.
        그래서 Android에서는 SDK와 같은 파라미터에 package=com.locnall.KimGiSa 를 더한 intent:// 를 직접 연다
        (SDK가 없거나 실패해도 카카오맵 intent로 새지 않는다). iOS 등은 기존처럼 Kakao.Navi.start를 쓴다.
-     - 「카카오」는 폰 카카오내비 전용이다(kakaonavi-sdk:// 는 폰 앱 스킴이라 안드로이드 오토 차량 화면으로
-       직접 넘어가지 않는다). 차량 화면 직행은 「오토내비」·「차량 내비(오토)」 버튼이 androidx.car.app.action.NAVIGATE
-       인텐트로 맡는다. 예전처럼 1.2초 뒤 자동으로 안드로이드 오토 인텐트를 한 번 더 쏘지 않고,
-       앱이 안 열렸을 때만 토스트로 이유를 알린다.
+     - 「카카오」는 출발지·경유지(최대 3곳)를 함께 넘기는 길안내다. 「오토내비」·「차량 내비(오토)」는 같은
+       카카오내비 앱을 ACTION_VIEW + CATEGORY_BROWSABLE 인텐트로 목적지 한 곳만 곧바로 연다(aaNaviIntentUrl).
+       예전처럼 1.2초 뒤 자동으로 다른 인텐트를 한 번 더 쏘지 않고, 앱이 안 열렸을 때만 토스트로 이유를 알린다.
      경유지는 SDK 한도가 3곳이라 그보다 많으면 앞 3곳만 넘기고 화면에 알린다. */
   const KNAVI_MAX_VIA = 3;
   const KNAVI_APP_PKG = 'com.locnall.KimGiSa';        /* 카카오내비 앱 패키지 */
@@ -1097,12 +1083,37 @@
     return 'intent:' + KNAVI_SCHEME + '://navigate?' + qs + '#Intent;package=' + KNAVI_APP_PKG
       + ';S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end;';
   }
+  /* 「오토내비」·「차량 내비(오토)」 — Android Chrome에서 카카오내비 앱(com.locnall.KimGiSa)으로 목적지 한 곳
+     길안내를 바로 여는 intent 주소.
+     - 모바일 Chrome은 CATEGORY_BROWSABLE을 선언한 Activity만 실행한다(developer.chrome.com/docs/android/intents).
+       이전 수정의 안드로이드 오토 표준 내비 인텐트(androidx.car.app.action 내비게이션 액션)는 CATEGORY_DEFAULT만
+       선언해 Chrome에서 차단됐으므로(차량 실기기 테스트 실패) 더 이상 쓰지 않는다.
+     - 카카오 JS SDK 2.8.5의 웹 길안내(Kakao.Navi.start)가 Chrome Android에서 top.location.href로 여는
+       kakaonavi-sdk://navigate 스킴이 카카오내비 앱을 여는 공식 경로다. 여기에 action=android.intent.action.VIEW ·
+       category=android.intent.category.BROWSABLE · package=com.locnall.KimGiSa 를 명시한다.
+       (Intent.parseUri는 action이 없으면 VIEW로 보지만, Chrome이 요구하는 ACTION_VIEW·BROWSABLE을 주소에 분명히 적는다.)
+       kakaonavi-sdk:// 는 카카오내비가 직접 선언한 스킴이고, 카카오내비가 geo: 스킴을 받는 근거는 없다.
+     - 파라미터는 카카오 SDK와 같은 형식(knQuery)이고 경유지·출발지 없이 목적지 한 곳만 담는다.
+     - S.browser_fallback_url: 카카오내비가 없거나 열지 못하면 Chrome이 여는 구글지도 길찾기.
+     - 좌표가 없는 대리점은 목적지 좌표를 넘길 수 없어 빈 문자열을 돌려준다(버튼은 구글지도 검색으로 폴백). */
+  const AA_NAV_ACTION = 'android.intent.action.VIEW';
+  const AA_NAV_CATEGORY = 'android.intent.category.BROWSABLE';
+  function aaNaviIntentUrl(p){
+    if (!p || !p.lat || !p.lon) return '';
+    const opt = {name: p.name || p.addr || '목적지', x: Number(p.lon), y: Number(p.lat), coordType: 'wgs84'};
+    const qs = knQuery(opt);
+    if (!qs) return '';
+    const fb = mapsDirWeb(p);
+    return 'intent:' + KNAVI_SCHEME + '://navigate?' + qs + '#Intent;action=' + AA_NAV_ACTION
+      + ';category=' + AA_NAV_CATEGORY + ';package=' + KNAVI_APP_PKG
+      + (fb ? ';S.browser_fallback_url=' + encodeURIComponent(fb) : '') + ';end;';
+  }
   let _knWatchTimer = 0, _knWatchVis = null;
   function disarmKnWatch(){
     if (_knWatchTimer){ clearTimeout(_knWatchTimer); _knWatchTimer = 0; }
     if (_knWatchVis){ document.removeEventListener('visibilitychange', _knWatchVis); _knWatchVis = null; }
   }
-  /* 카카오 버튼(폰 카카오내비) 클릭 1.5초 뒤에도 화면이 그대로면(= 앱이 안 열렸으면) 토스트로 원인을 알린다.
+  /* 카카오 버튼(카카오내비) 클릭 1.5초 뒤에도 화면이 그대로면(= 앱이 안 열렸으면) 토스트로 원인을 알린다.
      탭이 hidden 되면(앱이 열리면) 워치독을 즉시 해제한다. 다른 인텐트를 자동으로 쏘지 않는다. */
   function watchKakaoNaviLaunch(s){
     disarmKnWatch();
@@ -1113,7 +1124,7 @@
     _knWatchTimer = setTimeout(() => {
       if (left || document.hidden || document.visibilityState !== 'visible'){ disarmKnWatch(); return; }
       disarmKnWatch();
-      toast('카카오내비 앱이 열리지 않았어요. Chrome에서 연 주소인지, 카카오내비 앱이 설치돼 있는지 확인해 주세요. 차량 화면 직행은 「차량 내비(오토)」·「오토내비」를 누르세요.', 5200);
+      toast('카카오내비 앱이 열리지 않았어요. Chrome에서 연 주소인지, 카카오내비 앱이 설치돼 있는지 확인해 주세요.', 5200);
     }, 1500);
   }
   /* 카카오 버튼 → 카카오내비 앱 길안내 시작. 하나도 못 보내면 false (아래 기존 링크 동작으로 폴백) */
@@ -1129,10 +1140,9 @@
     if (!sent) return false;
     const v = (s && Array.isArray(s.v)) ? s.v : [];
     if (v.length > KNAVI_MAX_VIA){
-      toast('경유지 ' + v.length + '곳 중 앞 ' + KNAVI_MAX_VIA + '곳만 폰 카카오내비로 넘겼습니다. 나머지는 카카오맵 동선에서 확인하세요.', 3600);
+      toast('경유지 ' + v.length + '곳 중 앞 ' + KNAVI_MAX_VIA + '곳만 카카오내비로 넘겼습니다. 나머지는 카카오맵 동선에서 확인하세요.', 3600);
     } else if (isAndroid){
-      /* 「카카오」는 폰 카카오내비 전용 — 차량 화면(안드로이드 오토) 직행은 「오토내비」·「차량 내비(오토)」다. */
-      toast('폰 카카오내비 앱으로 열었어요' + (v.length ? ' (경유지 ' + v.length + '곳)' : '') + '. 차량 화면 직행은 「오토내비」를 누르세요.', 3600);
+      toast('카카오내비 앱으로 열었어요' + (v.length ? ' (경유지 ' + v.length + '곳)' : '') + '.', 3600);
     }
     if (isAndroid) watchKakaoNaviLaunch(s);
     return true;
@@ -3718,10 +3728,10 @@
       const full = fullRouteLinks();
       const fk = full && full.k ? navHrefAttr(full.k) : null;
       const fn = full && full.n ? navHrefAttr(full.n) : null;
-      /* 「차량 내비(오토)」 — 첫 미방문 경유지, 모두 방문했으면 최종 목적지로 안드로이드 오토 표준 인텐트(한 곳)를 즉시 보낸다. */
+      /* 「차량 내비(오토)」 — 첫 미방문 경유지, 모두 방문했으면 최종 목적지로 카카오내비 앱 직행 인텐트(한 곳)를 즉시 보낸다. */
       const aaNext = state.route.find(d => !state.visited.has(d.id)) || endLoc;
       const aaLabel = isAndroid ? '차량 내비(오토)' : '차량 내비';
-      const aaTitle = (isAndroid ? '안드로이드 오토 차량 내비로 바로 길안내(한 곳)' : '구글지도 길찾기(한 곳)') + ' · ' + (aaNext.name || '목적지');
+      const aaTitle = (isAndroid ? '카카오내비 앱으로 바로 길안내(한 곳)' : '구글지도 길찾기(한 곳)') + ' · ' + (aaNext.name || '목적지');
       bar.innerHTML = ''
         + '<button type="button" class="act" id="btnOpt">최적 순서로 정렬</button>'
         + (fk ? '<a class="act k" id="btnFullK" href="' + esc(fk.href) + '"' + fk.attr + knAttr(knChainPt(full.pts)) + '>전체 카카오</a>' : '')
@@ -3730,14 +3740,16 @@
         + '<button type="button" class="act" id="btnClear">비우기</button>';
       bar.style.display = 'flex';
       const ng = $('#navGuide');
-      if (ng) ng.innerHTML = '「' + esc(aaLabel) + '」는 <b>' + esc(aaNext.name || '목적지') + '</b>(으)로 바로 보냅니다(안드로이드 오토 · 한 곳 목적지). '
-        + '「카카오」는 폰 카카오내비(경유지 3곳까지), ' + (isAndroid ? '' : '「내비」는 구글지도 길찾기, ')
+      if (ng) ng.innerHTML = (isAndroid
+          ? '「' + esc(aaLabel) + '」는 <b>' + esc(aaNext.name || '목적지') + '</b>(으)로 카카오내비 앱을 바로 열어 길안내합니다(한 곳 목적지). '
+          : '「' + esc(aaLabel) + '」는 <b>' + esc(aaNext.name || '목적지') + '</b>(으)로 구글지도 길찾기를 엽니다. ')
+        + '「카카오」는 카카오내비 앱으로 경유지 3곳까지, ' + (isAndroid ? '' : '「내비」는 구글지도 길찾기, ')
         + '「네이버」는 네이버지도입니다.';
     } else {
       bar.innerHTML = '<button type="button" class="act" id="btnGoList">대리점에서 담기</button>';
       bar.style.display = 'flex';
       const ng = $('#navGuide');
-      if (ng) ng.innerHTML = '「오토내비」(Android)는 안드로이드 오토 차량 화면 내비로 바로 길안내(한 곳 목적지), 「카카오」는 폰 카카오내비(경유지 3곳까지)입니다.';
+      if (ng) ng.innerHTML = '「오토내비」(Android)는 카카오내비 앱으로 바로 길안내(한 곳 목적지), 「카카오」는 카카오내비 앱으로 경유지 3곳까지입니다.';
     }
 
     const legs = $('#legs');
